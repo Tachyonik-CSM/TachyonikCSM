@@ -99,7 +99,7 @@ func TestThePlaceholderGetsTheRecordSchemas(t *testing.T) {
 	chat := &recordingChat{routine: sampleImportRoutine}
 	ai := New(nil, aimanager.NewClient(f.srv.URL, "k"), nil, chat, &config.Config{AI: config.AIConfig{SystemPrompt: "Write a routine.\n" + outputschema.Placeholder + "\nDone.", Model: "m"}})
 	loadedSchemas(t, ai)
-	if _, err := ai.GenerateForRule(rule, true); err != nil {
+	if _, err := ai.GenerateForRule(rule); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(chat.system, outputschema.Placeholder) ||
@@ -111,6 +111,11 @@ func TestThePlaceholderGetsTheRecordSchemas(t *testing.T) {
 	if f.stored.Status != "passed" {
 		t.Errorf("the routine was stored %q: %s", f.stored.Status, f.stored.Log)
 	}
+	// SI-GEN-15: a passed routine runs only once it is the rule's active one;
+	// generating it does not put it to work (GEN question 1, 2026-11-30).
+	if ai.HasExecutor(rule.ID) {
+		t.Error("the generated routine was put to work without being activated")
+	}
 }
 
 // A prompt without the placeholder predates AssetManager's record schemas:
@@ -120,7 +125,7 @@ func TestAPromptWithoutThePlaceholderIsRefused(t *testing.T) {
 	chat := &recordingChat{routine: sampleImportRoutine}
 	ai := New(nil, aimanager.NewClient(f.srv.URL, "k"), nil, chat, &config.Config{AI: config.AIConfig{SystemPrompt: "the old prompt", Model: "m"}})
 	loadedSchemas(t, ai)
-	_, err := ai.GenerateForRule(rule, true)
+	_, err := ai.GenerateForRule(rule)
 	if err == nil || !strings.Contains(err.Error(), "predates AssetManager's record schemas") {
 		t.Fatalf("err = %v", err)
 	}
@@ -136,7 +141,7 @@ func TestThePlaceholderWithoutTheDocumentHoldsGenerationBack(t *testing.T) {
 	f := newFakeAIManager(t, "", "")
 	chat := &recordingChat{routine: sampleImportRoutine}
 	ai := New(nil, aimanager.NewClient(f.srv.URL, "k"), nil, chat, &config.Config{AI: config.AIConfig{SystemPrompt: outputschema.Placeholder, Model: "m"}})
-	_, err := ai.GenerateForRule(rule, true)
+	_, err := ai.GenerateForRule(rule)
 	if err == nil || !strings.Contains(err.Error(), outputschema.Placeholder) {
 		t.Errorf("GenerateForRule = %v, want it held back for the placeholder", err)
 	}
@@ -161,7 +166,7 @@ func TestARoutineWhoseRecordsDoNotFitFailsValidation(t *testing.T) {
 	f := newFakeAIManager(t, "", "")
 	ai := New(nil, aimanager.NewClient(f.srv.URL, "k"), nil, &recordingChat{routine: misfitRoutine}, &config.Config{AI: config.AIConfig{SystemPrompt: "p\n" + outputschema.Placeholder, Model: "m"}})
 	loadedSchemas(t, ai)
-	if _, err := ai.GenerateForRule(rule, true); err == nil {
+	if _, err := ai.GenerateForRule(rule); err == nil {
 		t.Fatal("a routine whose records do not fit passed validation")
 	}
 	if f.stored.Status != "failed" ||

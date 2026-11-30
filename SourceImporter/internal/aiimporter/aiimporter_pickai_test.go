@@ -56,7 +56,7 @@ func TestGenerationUsesTheCurrentDefaultAndNamesIt(t *testing.T) {
 		return &refusingClient{asked: &askedWith}
 	})
 
-	_, err := ai.GenerateForRule(&aimanager.ImportRule{ID: 12, Type: "OPENVAS GMP Host Assets XML"}, false)
+	_, err := ai.GenerateForRule(&aimanager.ImportRule{ID: 12, Type: "OPENVAS GMP Host Assets XML"})
 	if err == nil {
 		t.Fatal("generation succeeded against a refusing AI")
 	}

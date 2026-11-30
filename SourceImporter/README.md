@@ -6,7 +6,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # SourceImporter
 
-SourceImporter is a daemon that monitors the ResourceManager database for analyzed sources and imports them to create assets in the AssetManager database.
+SourceImporter is a daemon that imports the sources SourceAnalyser has identified: it runs the import rule's routine over each file and creates the assets, vulnerabilities, detections and scan coverage it reads in AssetManager, through the managers' APIs.
+
+What SourceImporter must and must not do is specified in [spec/](spec/README.md),
+including the routine contract and when a source is imported again. This README
+covers building, configuring and running it; where the two disagree, the
+specification wins.
 
 ## Table of Contents
 
@@ -21,14 +26,13 @@ SourceImporter is a daemon that monitors the ResourceManager database for analyz
 
 ## Overview
 
-SourceImporter automatically processes sources with status "Analysed" from the ResourceManager database. It:
+SourceImporter automatically processes the sources with status "Analysed" that it reads from ResourceManager's API. It:
 
-1. Monitors the ResourceManager database for changes
+1. Lists every user's sources from ResourceManager every `poll_interval` seconds
 2. Processes sources with status "Analysed"
-3. Parses supported file types (e.g., OpenVAS reports)
-4. Extracts asset information (e.g., IP addresses)
-5. Creates assets in the AssetManager database
-6. Updates source status to "Imported" or "Import failed"
+3. Runs the import rule's routine for the source's type over the file (e.g. an OpenVAS report)
+4. Creates the assets, vulnerabilities, detections and scan coverage it returns through AssetManager's API
+5. Updates the source's status to "Imported" or "Import failed" (or "No import routine")
 
 ### Content handling (PDF)
 
@@ -280,7 +284,7 @@ Analysed → Importing → Imported (success)
 
 ### Processing Steps
 
-1. **Query**: Fetch all sources with status "Analysed" from ResourceManager database
+1. **Query**: Fetch every user's sources from ResourceManager's API and pick those with status "Analysed"
 2. **Filter**: Check if source type is supported. Transient routine-test sources
    (those with a `testRoutineId`) are **not imported**: those for another module
    (e.g. a SourceAnalyser test) are skipped entirely, and the daemon's own import
@@ -289,8 +293,8 @@ Analysed → Importing → Imported (success)
 4. **Get File**: Get the file from ResourceManager
 5. **Parse**: Parse the file based on source type
 6. **Extract**: Extract asset information from parsed data
-7. **Create Assets**: Insert assets into AssetManager database
-   - Duplicate assets are skipped
+7. **Create Records**: Create the assets, vulnerabilities and detections through AssetManager's API
+   - AssetManager decides on each record; an asset already on record is linked to this source as well
    - Scan coverage rows, if the routine returned any, go to AssetManager as one
      table (see [Scan coverage tables](#scan-coverage-tables))
 8. **Update Status**: Set status to "Imported" or "Import failed"
@@ -353,8 +357,9 @@ new routine the active routine" in the Edit Import Rule dialog) — when it
 passed: SourceImporter then names it the rule's active routine as it clears the
 request, and loads it from AIManager's update like any other change. A routine
 that was not asked to become active is stored and waits to be picked; the
-active one stays in use. Only at start-up, for a rule with no routine at all,
-is a newly generated routine used at once. The rules are loaded again on
+active one stays in use. A routine is generated only when an administrator
+asks for it; SourceImporter no longer generates one at start-up for every rule
+without a routine (spec SI-GEN-01, decided 2026-11-30). The rules are loaded again on
 every reconnect to AIManager. If AIManager can't be reached at start-up,
 SourceImporter starts without rules and tries again every 30 seconds and on every
 connect. Once the rules are loaded for the first time, a generation request
@@ -529,18 +534,10 @@ linked to this source. Both are success.
 
 ## Database Schema
 
-### AssetManager Database (Write)
-
-**Table: assets**
-
-| Column | Type | Description |
-|--------|------|-------------|
-| `id` | INTEGER PRIMARY KEY | Unique identifier |
-| `name` | TEXT | Asset name (e.g., IP address) |
-| `type` | TEXT | Asset type (e.g., "host") |
-| `source` | TEXT | Reference to source |
-| `created_at` | DATETIME | Creation timestamp |
-| `modified_at` | DATETIME | Modification timestamp |
+SourceImporter has no database and reads or writes none (spec SI-PUR-09). It
+reads sources from ResourceManager's API and creates records through
+AssetManager's API; what a record may contain is AssetManager's API document
+(`AssetManager/spec/openapi.yaml`).
 
 ## Troubleshooting
 

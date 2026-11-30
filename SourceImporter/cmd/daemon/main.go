@@ -198,8 +198,8 @@ func setupAIImporter(cfg *config.Config, rscManagerClient *rscmanager.Client, ai
 	}
 
 	// AssetManager's document from the platform API catalogue: the schemas
-	// of the records a routine returns (internal/outputschema). Loaded before
-	// the startup generation below, which may need it.
+	// of the records a routine returns (internal/outputschema), which a
+	// generation and the import log need.
 	loadOutputSchemas := func() { loadOutputSchemas(aiMgrClient, aiImp.OutputSchemas()) }
 	loadOutputSchemas()
 
@@ -244,22 +244,6 @@ func setupAIImporter(cfg *config.Config, rscManagerClient *rscmanager.Client, ai
 	// Close here stopped the watcher right after startup.
 	closeWatcher = func() { ruleLoader.Stop(); _ = aimw.Close() }
 	logger.Info("AIManager settings watcher started")
-
-	// Generate missing JS code on startup. This requires an AI chat
-	// client, so only attempt it when one is configured. Without AI the
-	// already-loaded routines still run; missing ones simply won't be
-	// generated until an AI is assigned (picked up via the watcher).
-	if chatClient != nil {
-		for ruleID, rule := range aiImp.Rules() {
-			if !aiImp.HasExecutor(ruleID) {
-				logger.Infof("Generating missing JS for rule %d (%s) on startup...", ruleID, rule.Type)
-				// No routine at all yet: the new one is used at once.
-				if _, err := aiImp.GenerateForRule(rule, true); err != nil {
-					logger.Errorf("Failed to generate JS for rule %d on startup: %v", ruleID, err)
-				}
-			}
-		}
-	}
 
 	// Start import rule watcher. FEED_IMPORTED triggers a full
 	// LoadRules() rebuild plus module-settings refresh — see

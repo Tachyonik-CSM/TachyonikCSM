@@ -188,12 +188,13 @@ func (ai *AIImporter) Rules() map[int64]*aimanager.ImportRule {
 // generate JS, validate syntax and runtime, save to AIManager. Returns the
 // stored routine when it passed.
 //
-// useNow puts the new routine to work right away. Only for a rule without a
-// routine (start-up). Otherwise which routine runs is the rule's active one:
-// a generation asked to activate it does so through AIManager, whose update
-// loads it here, and one that was not leaves the active routine in use — the
-// new one used to run at once while the rule still named the old one.
-func (ai *AIImporter) GenerateForRule(rule *aimanager.ImportRule, useNow bool) (*aimanager.Routine, error) {
+// It never puts the new routine to work itself: which routine runs is the
+// rule's active one (SI-GEN-15). A generation asked to activate it does so
+// through AIManager, whose update loads it here, and one that was not leaves
+// the active routine in use. Generation happens only when an administrator
+// asks for it (SI-GEN-01); the startup generation, which ran a routine nobody
+// had activated, is gone (decided 2026-11-30, GEN question 1).
+func (ai *AIImporter) GenerateForRule(rule *aimanager.ImportRule) (*aimanager.Routine, error) {
 	logger.Infof("Generating JS code for import rule %d (%s v%s)...", rule.ID, rule.Type, rule.Version)
 
 	// Which AI, asked of AIManager now rather than remembered from startup:
@@ -273,12 +274,6 @@ func (ai *AIImporter) GenerateForRule(rule *aimanager.ImportRule, useNow bool) (
 	routine, err := ai.storeRoutine(code, rule.ID, version, ruleModel, sha256Hex, "passed", "")
 	if err != nil {
 		return nil, fmt.Errorf("failed to store routine for rule %d: %w", rule.ID, err)
-	}
-
-	if useNow {
-		ai.mu.Lock()
-		ai.executors[rule.ID] = tempExecutor
-		ai.mu.Unlock()
 	}
 
 	logger.Infof("Successfully generated and saved JS for import rule %d (%s v%s), routine ID %d", rule.ID, rule.Type, rule.Version, routine.ID)
@@ -610,7 +605,7 @@ func (ai *AIImporter) HandleRuleChange(event importrulewatcher.RuleChangeEvent) 
 			// asked for it and the routine passed; a failed one never
 			// replaces what is active.
 			var activate int64
-			routine, err := ai.GenerateForRule(targetRule, false)
+			routine, err := ai.GenerateForRule(targetRule)
 			if err != nil {
 				logger.Errorf("Failed to generate routine for import rule %d: %v", event.RuleID, err)
 				failure = err.Error()
