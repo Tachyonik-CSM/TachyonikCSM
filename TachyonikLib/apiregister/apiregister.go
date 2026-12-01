@@ -6,7 +6,9 @@
 // keeps the platform API catalogue (docs/specs/01-platform-api-catalogue.md,
 // §4). A manager calls Start once at startup with the document embedded in its
 // binary, so the catalogue describes the binaries that actually run
-// (PA-REG-01).
+// (PA-REG-01). A manager whose document changes while it runs — mock answers
+// filled from a live catalogue (PA-CAT-08) — uses a Registrar instead, and
+// passes it each new document.
 //
 // Start does not wait: the registration runs in the background and is retried
 // until AIManager takes it, so a manager that starts before AIManager serves
@@ -154,4 +156,106 @@ func register(ctx context.Context, client *http.Client, cfg Config) (permanent b
 	// only a refusal of the document itself is final.
 	permanent = resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusConflict
 	return permanent, fmt.Errorf("%s", msg)
+}
+
+// Registrar registers a document whose content can change while the module
+// runs — a manager whose mock answers come from a live catalogue registers
+// again when that catalogue changes (PA-CAT-08). Like Start it works in the
+// background and retries until AIManager takes the document; a newer
+// document replaces one still waiting. A document with the digest last
+// registered is not sent again. A refusal is logged and not retried, but a
+// later Update is still sent.
+type Registrar struct {
+	cfg     Config
+	updates chan []byte
+}
+
+// StartRegistrar registers cfg.Document in the background and then each
+// document passed to Update, until ctx ends.
+func StartRegistrar(ctx context.Context, cfg Config) *Registrar {
+	if cfg.FirstRetry <= 0 {
+		cfg.FirstRetry = 2 * time.Second
+	}
+	if cfg.MaxRetry <= 0 {
+		cfg.MaxRetry = 60 * time.Second
+	}
+	if cfg.HTTPClient == nil {
+		cfg.HTTPClient = &http.Client{
+			Timeout:       15 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+	}
+	r := &Registrar{cfg: cfg, updates: make(chan []byte, 1)}
+	go r.run(ctx, cfg.Document)
+	return r
+}
+
+// Update asks for document to be registered; it does not wait.
+func (r *Registrar) Update(document []byte) {
+	for {
+		select {
+		case r.updates <- document:
+			return
+		default:
+		}
+		// A document still waiting is outdated: drop it for this one.
+		select {
+		case <-r.updates:
+		default:
+		}
+	}
+}
+
+func (r *Registrar) run(ctx context.Context, document []byte) {
+	registered := ""
+	for {
+		if digest := Digest(document); digest != registered {
+			if r.registerOne(ctx, &document) {
+				registered = Digest(document)
+			}
+			if ctx.Err() != nil {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case document = <-r.updates:
+		}
+	}
+}
+
+// registerOne tries until document is registered or refused. A newer
+// document arriving meanwhile takes its place (document is updated). It
+// reports whether the final document was registered.
+func (r *Registrar) registerOne(ctx context.Context, document *[]byte) bool {
+	wait := r.cfg.FirstRetry
+	for attempt := 1; ; attempt++ {
+		cfg := r.cfg
+		cfg.Document = *document
+		permanent, err := register(ctx, cfg.HTTPClient, cfg)
+		if err == nil {
+			logger.Infof("API document registered with AIManager (%s %s, sha256 %s)", cfg.Module, cfg.Version, Digest(cfg.Document)[:12])
+			return true
+		}
+		if permanent {
+			logger.Errorf("AIManager refused the API document of %s: %v — the platform API catalogue does not describe this module until the document is fixed", cfg.Module, err)
+			return false
+		}
+		if attempt == 1 || attempt%10 == 0 {
+			logger.Warnf("Could not register the API document with AIManager yet (attempt %d): %v; retrying", attempt, err)
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case newer := <-r.updates:
+			*document = newer
+			wait = r.cfg.FirstRetry
+			continue
+		case <-time.After(wait):
+		}
+		if wait *= 2; wait > r.cfg.MaxRetry {
+			wait = r.cfg.MaxRetry
+		}
+	}
 }

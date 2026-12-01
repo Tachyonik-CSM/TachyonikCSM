@@ -107,3 +107,58 @@ func TestAnUnreachableAIManagerIsNamed(t *testing.T) {
 		t.Errorf("message %q repeats the request path", msg)
 	}
 }
+
+// A Registrar sends a changed document again, skips one whose digest it has
+// already registered, and while AIManager is down sends only the newest.
+func TestARegistrarSendsChangedDocuments(t *testing.T) {
+	var down atomic.Bool
+	got := make(chan string, 16)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		var req Request
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		got <- req.Document
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	next := func() string {
+		t.Helper()
+		select {
+		case d := <-got:
+			return d
+		case <-time.After(3 * time.Second):
+			t.Fatal("nothing registered")
+			return ""
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := StartRegistrar(ctx, config(srv.URL))
+	if d := next(); d != "openapi: 3.1.0\n" {
+		t.Fatalf("first = %q", d)
+	}
+	r.Update([]byte("openapi: 3.1.0\n")) // the same digest: not sent
+	r.Update([]byte("openapi: 3.1.1\n"))
+	if d := next(); d != "openapi: 3.1.1\n" {
+		t.Fatalf("second = %q", d)
+	}
+
+	down.Store(true)
+	r.Update([]byte("openapi: 3.1.2\n"))
+	time.Sleep(20 * time.Millisecond)
+	r.Update([]byte("openapi: 3.1.3\n"))
+	time.Sleep(20 * time.Millisecond)
+	down.Store(false)
+	if d := next(); d != "openapi: 3.1.3\n" {
+		t.Fatalf("after the outage = %q, want only the newest", d)
+	}
+	select {
+	case d := <-got:
+		t.Errorf("sent again: %q", d)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
