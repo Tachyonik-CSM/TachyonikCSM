@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Package insightvm speaks the REST API (v3) of a Rapid7 InsightVM Security
-// Console, so the proxy can ask it what hosts it knows about.
+// Console, so the proxy can ask it what hosts it knows about (HostAssets), what
+// vulnerabilities it currently finds on them (Findings, findings.go) and which
+// hosts it scans on a schedule (ScanCoverage, coverage.go).
 //
 // The console is an appliance in the customer's network: it serves its API
 // over HTTPS on the console's own port (3780 unless changed), authenticates
@@ -12,10 +14,14 @@
 // api-v3.json), not against a console: field names, paging and error shapes
 // are the specification's.
 //
+// Collections are read in either shape the API document gives them
+// (collection.go): {resources, page.totalResources} as its prose shows, or
+// {content, page.totalElements} as its schemas define.
+//
 // The document handed on is the console's own format, trimmed. The pages are
-// joined into one answer of the shape GET /api/3/assets has — {resources,
-// page} — as if every asset had come on a single page, and nothing is added to
-// it. Trimming only deletes: a full InsightVM asset carries its installed
+// joined into one answer of the shape the document's prose gives GET
+// /api/3/assets — {resources, page} — as if every asset had come on a single
+// page, whichever shape the console answered in, and nothing is added to it. Trimming only deletes: a full InsightVM asset carries its installed
 // software, services, files, users and scan history and can run to tens of
 // kilobytes, so a few hundred hosts would exceed what a source may be. Each
 // asset keeps what identifies and summarises it — see keptAssetFields — and its
@@ -203,11 +209,21 @@ func New(cfg Config) *Client {
 func (c *Client) Probe() (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.Timeout)
 	defer cancel()
-	p, err := c.assetPage(ctx, 0, 1)
+	q := url.Values{}
+	q.Set("page", "0")
+	q.Set("size", "1")
+	body, err := c.get(ctx, "/api/3/assets", q)
 	if err != nil {
 		return 0, err
 	}
-	return p.Page.TotalResources, nil
+	p, err := decodeCollection(body, "/api/3/assets")
+	if err != nil {
+		return 0, err
+	}
+	if p.total < 0 {
+		return len(p.items), nil
+	}
+	return p.total, nil
 }
 
 // HostAssets is the console's host inventory, cut down and joined.
@@ -216,17 +232,6 @@ type HostAssets struct {
 	Document []byte
 	// Count is how many assets it holds.
 	Count int
-}
-
-// assetPage is one page of GET /api/3/assets.
-type assetPage struct {
-	Resources []json.RawMessage `json:"resources"`
-	Page      struct {
-		Number         int `json:"number"`
-		Size           int `json:"size"`
-		TotalPages     int `json:"totalPages"`
-		TotalResources int `json:"totalResources"`
-	} `json:"page"`
 }
 
 // document is what HostAssets returns: the API's own page shape, holding the
@@ -254,54 +259,10 @@ func (c *Client) HostAssets() (*HostAssets, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.Timeout)
 	defer cancel()
 
-	var (
-		resources []json.RawMessage
-		seen      = map[string]bool{}
-		total     = -1
-		size      = 0
-	)
-	for n := 0; ; n++ {
-		p, err := c.assetPage(ctx, n, pageSize)
-		if err != nil {
-			return nil, err
-		}
-		if total < 0 {
-			total = p.Page.TotalResources
-		} else if p.Page.TotalResources != total {
-			return nil, fmt.Errorf("the inventory changed while it was read (%d assets, then %d) — try again", total, p.Page.TotalResources)
-		}
-
-		for _, raw := range p.Resources {
-			trimmed, id, err := trimAsset(raw)
-			if err != nil {
-				return nil, fmt.Errorf("asset on page %d: %w", n, err)
-			}
-			if id != "" {
-				if seen[id] {
-					return nil, fmt.Errorf("asset %s was returned twice — the inventory changed while it was read; try again", id)
-				}
-				seen[id] = true
-			}
-			size += len(trimmed) + 1
-			if c.MaxDocumentBytes > 0 && size > c.MaxDocumentBytes {
-				return nil, &DocumentTooLargeError{Limit: c.MaxDocumentBytes}
-			}
-			resources = append(resources, trimmed)
-		}
-
-		if len(p.Resources) == 0 || n+1 >= p.Page.TotalPages {
-			break
-		}
-		// A console that keeps paging past its own total is not one to
-		// follow indefinitely.
-		if len(resources) >= total {
-			return nil, fmt.Errorf("the console kept paging past its total of %d assets", total)
-		}
+	resources, total, err := c.allAssets(ctx, c.MaxDocumentBytes)
+	if err != nil {
+		return nil, err
 	}
-	if len(resources) != total {
-		return nil, fmt.Errorf("the console reports %d assets but returned %d — the inventory is incomplete", total, len(resources))
-	}
-
 	pages := 1
 	if len(resources) == 0 {
 		pages = 0 // as the API reports an empty collection
@@ -324,28 +285,46 @@ func (c *Client) HostAssets() (*HostAssets, error) {
 	return &HostAssets{Document: doc, Count: len(resources)}, nil
 }
 
+// allAssets reads every asset in id order, trimmed (trimAsset), and returns
+// them with the console's total. An asset returned twice means the inventory
+// changed while it was read. limit, when positive, caps the trimmed assets'
+// size together (DocumentTooLargeError).
+func (c *Client) allAssets(ctx context.Context, limit int) ([]json.RawMessage, int, error) {
+	var (
+		resources []json.RawMessage
+		seen      = map[string]bool{}
+		size      = 0
+	)
+	total, err := c.readAll(ctx, "/api/3/assets", "id,ASC", "assets", func(raw json.RawMessage) error {
+		trimmed, id, err := trimAsset(raw)
+		if err != nil {
+			return fmt.Errorf("asset %d of the list: %w", len(resources)+1, err)
+		}
+		if id != "" {
+			if seen[id] {
+				return fmt.Errorf("asset %s was returned twice — the inventory changed while it was read; try again", id)
+			}
+			seen[id] = true
+		}
+		size += len(trimmed) + 1
+		if limit > 0 && size > limit {
+			return &DocumentTooLargeError{Limit: limit}
+		}
+		resources = append(resources, trimmed)
+		return nil
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return resources, total, nil
+}
+
 // nonNil keeps an empty inventory a JSON array rather than null.
 func nonNil(r []json.RawMessage) []json.RawMessage {
 	if r == nil {
 		return []json.RawMessage{}
 	}
 	return r
-}
-
-func (c *Client) assetPage(ctx context.Context, page, size int) (*assetPage, error) {
-	q := url.Values{}
-	q.Set("page", strconv.Itoa(page))
-	q.Set("size", strconv.Itoa(size))
-	q.Set("sort", "id,ASC")
-	body, err := c.get(ctx, "/api/3/assets", q)
-	if err != nil {
-		return nil, err
-	}
-	var p assetPage
-	if err := json.Unmarshal(body, &p); err != nil {
-		return nil, fmt.Errorf("the answer to /api/3/assets is not an asset page: %w", err)
-	}
-	return &p, nil
 }
 
 // get sends one authenticated request and returns the body of a 200 answer.

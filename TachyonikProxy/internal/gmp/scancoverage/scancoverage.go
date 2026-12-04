@@ -19,37 +19,22 @@
 package scancoverage
 
 import (
-	"bytes"
 	"encoding/xml"
 	"fmt"
-	"sort"
-	"strconv"
 	"time"
+
+	sc "tachyonik/tachyonikproxy/internal/scancoverage"
 )
 
-// Header is the table's first line, which is what identifies the file.
-const Header = "target|scan-interval"
+// The table and its parts are the shared ones (internal/scancoverage); the
+// names stay here so callers of this package need not change.
+const Header = sc.Header
 
-// Row is one target and its scan interval in days.
-type Row struct {
-	Target       string
-	IntervalDays int
-}
-
-// Skipped is a scan task that contributes no row, and why.
-type Skipped struct {
-	Task   string
-	Reason string
-}
-
-// Table is the scan coverage of one appliance.
-type Table struct {
-	Rows []Row
-	// Scheduled is how many tasks contributed rows.
-	Scheduled int
-	// Skipped is every task left out, for the log; unscheduled ones included.
-	Skipped []Skipped
-}
+type (
+	Row     = sc.Row
+	Skipped = sc.Skipped
+	Table   = sc.Table
+)
 
 type tasksResponse struct {
 	Tasks []struct {
@@ -88,17 +73,16 @@ func Build(tasksDoc, targetsDoc []byte, now time.Time) (*Table, error) {
 	if err := xml.Unmarshal(targetsDoc, &targets); err != nil {
 		return nil, fmt.Errorf("the targets could not be read: %w", err)
 	}
-	type hosts struct{ include, exclude []hostSpec }
+	type hosts struct{ include, exclude []sc.Spec }
 	byID := map[string]hosts{}
 	for _, t := range targets.Targets {
-		inc, _ := parseHostList(t.Hosts)
-		exc, _ := parseHostList(t.ExcludeHosts)
+		inc, _ := sc.ParseList(t.Hosts)
+		exc, _ := sc.ParseList(t.ExcludeHosts)
 		byID[t.ID] = hosts{inc, exc}
 	}
 
 	table := &Table{}
-	shortest := map[string]int{}
-	specs := map[string]hostSpec{}
+	var rows sc.Collector
 	for _, task := range tasks.Tasks {
 		skip := func(reason string) { table.Skipped = append(table.Skipped, Skipped{Task: task.Name, Reason: reason}) }
 		switch {
@@ -140,41 +124,8 @@ func Build(tasksDoc, targetsDoc []byte, now time.Time) (*Table, error) {
 		}
 		days := intervalDays(gap)
 		table.Scheduled++
-		for _, spec := range subtract(h.include, h.exclude) {
-			key := spec.String()
-			if cur, seen := shortest[key]; !seen || days < cur {
-				shortest[key] = days
-			}
-			specs[key] = spec
-		}
+		rows.Add(sc.Subtract(h.include, h.exclude), days)
 	}
-
-	for key, days := range shortest {
-		table.Rows = append(table.Rows, Row{Target: key, IntervalDays: days})
-	}
-	// Addresses in address order, then hostnames alphabetically.
-	sort.Slice(table.Rows, func(i, j int) bool {
-		a, b := specs[table.Rows[i].Target], specs[table.Rows[j].Target]
-		switch {
-		case a.isAddr() != b.isAddr():
-			return a.isAddr()
-		case !a.isAddr():
-			return a.name < b.name
-		case a.lo != b.lo:
-			return a.lo.Less(b.lo)
-		default:
-			return a.hi.Less(b.hi)
-		}
-	})
+	table.Rows = rows.Rows()
 	return table, nil
-}
-
-// Render writes the table: the header, then one "target|days" line per row.
-func (t *Table) Render() []byte {
-	var b bytes.Buffer
-	b.WriteString(Header + "\n")
-	for _, r := range t.Rows {
-		b.WriteString(r.Target + "|" + strconv.Itoa(r.IntervalDays) + "\n")
-	}
-	return b.Bytes()
 }

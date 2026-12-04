@@ -410,11 +410,13 @@ nothing above the proxy needs to know the difference.
 | `builtin:gmp-get-results` | Asks an OPENVAS SCAN appliance for the results of each scan task's latest report, over GMP. Reads existing reports; starts no scan. |
 | `builtin:gmp-get-scan-coverage` | Works out which hosts an OPENVAS SCAN appliance scans on a schedule, and how often, from its scan tasks, targets and schedules, over GMP. Returns a `target\|scan-interval` table. Reads the configuration; starts no scan. |
 | `builtin:insightvm-get-assets` | Asks a Rapid7 InsightVM Security Console for every asset its account may see, over the console's REST API (v3). Reads the console's inventory; scans nothing. See [Talking to an InsightVM Security Console](#talking-to-an-insightvm-security-console). |
+| `builtin:insightvm-get-results` | Asks an InsightVM Security Console for the current vulnerability findings of every asset, with the console's exceptions applied — the counterpart of `gmp-get-results`. Reads existing findings; starts no scan. |
+| `builtin:insightvm-get-scan-coverage` | Works out which hosts an InsightVM Security Console scans on a schedule, and how often, from its sites and their scan schedules — the same `target\|scan-interval` table as `gmp-get-scan-coverage`. Reads the configuration; starts no scan. |
 | `builtin:hd-scan` | TachyonikHD (Host Detection): finds alive hosts in a private network, for a customer with no security tool that can detect hosts. Unlike the others it sends traffic to the hosts itself. See [Finding hosts with TachyonikHD](#finding-hosts-with-tachyonikhd). |
 
 Arguments of `gmp-get-hosts`, `gmp-get-results` and `gmp-get-scan-coverage`: `host` (required — the
-appliance), `port` (default `22`), `sshUser` (default `gmp`). Arguments of `insightvm-get-assets`:
-`host` (required — the console), `port` (default `3780`). In the tool rule, mark `host` with
+appliance), `port` (default `22`), `sshUser` (default `gmp`). Arguments of `insightvm-get-assets`,
+`insightvm-get-results` and `insightvm-get-scan-coverage`: `host` (required — the console), `port` (default `3780`). In the tool rule, mark `host` with
 `"x-tachyonik-from": "installation.host"`. TachyonikCSM then fills it from the
 selected tool installation instead of asking for it.
 
@@ -422,7 +424,7 @@ A built-in's arguments pass the same checks as a binary tool's before the
 built-in runs: the schema's required fields and enums, the `allowed_chars`
 allowlist, and the flag-injection guard. The rule for a built-in therefore
 needs an `allowed_chars` that covers its arguments, e.g. `a-zA-Z0-9.:_\-` for
-`gmp-get-hosts`, `gmp-get-results`, `gmp-get-scan-coverage` and `insightvm-get-assets`.
+`gmp-get-hosts`, `gmp-get-results`, `gmp-get-scan-coverage` and the three `insightvm-…` built-ins.
 
 **For GMP, the result is the appliance's own document, unmodified** — except
 for `gmp-get-scan-coverage`, whose answer no single document of the appliance
@@ -458,7 +460,9 @@ answered with about 2.7 KB per result (813 results from 3 tasks, 2.2 MB).
 `gmp-get-scan-coverage` asks for every scan task (`<get_tasks usage_type="scan">`,
 which carries each task's target and its schedule's iCalendar text) and every
 target (`<get_targets>`, the hosts and excluded hosts), both as complete lists
-as above, and works out the table in `internal/gmp/scancoverage`:
+as above, and works out the table in `internal/gmp/scancoverage` (the GMP
+reading and the iCalendar recurrence) with `internal/scancoverage` (the host
+lists, exclusions and the table, shared with `insightvm-get-scan-coverage`):
 
 - **Tasks left out:** without a schedule; whose schedule does not repeat (no
   `RRULE`) or has no run left (`UNTIL` passed, `COUNT` used up); whose schedule
@@ -596,8 +600,15 @@ Two things about authentication, both verified against Greenbone OS 25.0.7:
 
 `internal/insightvm` is a client for the Security Console's REST API v3. It is
 built from Rapid7's published OpenAPI document for that API
-(`help.rapid7.com/insightvm/en-us/api/api-v3.json`), **not yet against a
-console**: field names, paging and error shapes are the specification's.
+(`help.rapid7.com/insightvm/en-us/api/api-v3.json`, version 3.1.0 checked),
+**not yet against a console**: field names, paging and error shapes are the
+specification's. `TestLiveInsightVMFlow` (`internal/tools/builtin_insightvm_live_test.go`)
+runs all three built-ins against a real console and logs what came back:
+
+```
+INSIGHTVM_LIVE_HOST=… INSIGHTVM_LIVE_USER=… INSIGHTVM_LIVE_PASSWORD=… \
+  go test ./internal/tools/ -run LiveInsightVM -v -timeout 20m
+```
 Rapid7's cloud APIs (InsightIDR, the Insight Platform) belong to other products,
 use API keys, and are not what this talks to.
 
@@ -610,9 +621,14 @@ use API keys, and are not what this talks to.
   time-based `Token` header, which cannot be stored with a credential. Use an
   account without 2FA; one with it is refused like a wrong password.
 - **Paging:** `GET /api/3/assets?page=N&size=100&sort=id,ASC`, every page. An
-  inventory that ends short of the `totalResources` the console reported, that
+  inventory that ends short of the total the console reported, that
   changes its total while it is read, or that returns an asset twice is refused
   rather than passed on as the inventory.
+- **Two response shapes.** The API document contradicts itself: its prose shows
+  a page as `{"resources": […], "page": {"totalResources": …}}`, its schemas as
+  `{"content": […], "page": {"totalElements": …}}`. Both are read, for every
+  collection; an answer with neither list is refused rather than taken for an
+  empty one. The documents passed on always use `resources` / `totalResources`.
 - **The console's own format, trimmed.** The pages are joined into one answer
   of the shape `GET /api/3/assets` has — `resources` and `page` — as if every
   asset had come on a single page. Nothing is added; trimming only deletes. A
@@ -644,6 +660,68 @@ console and the time:
 ```
 
 The document is capped by the rule's `max_output_bytes` while it is built.
+
+**`insightvm-get-results` — the current findings.** InsightVM keeps no per-scan
+result list in its API; it keeps each asset's current findings, the outcome of
+its latest assessment, which are the counterpart of an appliance's latest
+report. Read in three steps: the inventory as above; `GET
+/api/3/assets/{id}/vulnerabilities` (paged) for every asset whose vulnerability
+counts are not all zero; `GET /api/3/vulnerabilities/{id}` once per distinct
+vulnerability found. At most 4 requests run at a time; the rule's `timeout`
+bounds the whole call (900 s suggested). The console's exceptions apply, as an
+appliance's overrides do: results `…-with-exception-applied` and findings whose
+every instance is excepted (`invulnerable`) are left out, and so is an asset left
+without findings. One output file, `insightvm-results-<console>-<UTC
+timestamp>.json`, trimmed as the assets are (links dropped everywhere):
+
+```json
+{
+  "resources": [
+    { "id": 282, "ip": "10.0.0.5", "…": "the asset as insightvm-get-assets keeps it",
+      "findings": [
+        { "id": "ssl-cve-2016-2183-sweet32", "status": "vulnerable", "since": "…", "instances": 1,
+          "results": [ { "port": 443, "protocol": "tcp", "status": "vulnerable-version", "since": "…", "checkId": "…" } ] } ] } ],
+  "vulnerabilities": [
+    { "id": "ssl-cve-2016-2183-sweet32", "title": "…", "severity": "Severe", "severityScore": 4, "riskScore": 0,
+      "cvss": { "v2": { "score": 5 }, "v3": { "score": 7.5, "vector": "…" } }, "cves": ["CVE-2016-2183"],
+      "categories": ["…"], "added": "…", "published": "…", "modified": "…", "exploits": 0, "malwareKits": 0,
+      "denialOfService": false, "fixAvailable": true } ]
+}
+```
+
+A finding keeps `id`, `status`, `since`, `instances` and its results' `port`,
+`protocol`, `status`, `since`, `checkId`, `key` and `reintroduced`; the result's
+`proof` (HTML, often several KB) and `exceptions` are dropped. A vulnerability
+keeps what names and scores it; its `description` and `pci` are dropped — the
+console keeps them. About 0.5 KB per finding; capped by `max_output_bytes`.
+
+**`insightvm-get-scan-coverage` — the scan coverage.** The same table as
+`gmp-get-scan-coverage` (`internal/scancoverage`, shared), so the platform's
+analysis and import rules for it apply unchanged. Read from `GET /api/3/sites`,
+and per site `scan_schedules`, `included_targets`, `excluded_targets`,
+`included_asset_groups` and `excluded_asset_groups`:
+
+- **Schedules left out:** disabled; without `repeat` (one-off); without
+  `nextRuntimes` (nothing left to run); repeating in a unit not listed below.
+  Each is logged with the reason.
+- **Interval** in whole days, at least 1: `hour` *n* → ⌈*n*/24⌉, `day` *n* → *n*,
+  `week` *n* → 7*n*, `date-of-month` *n* → 31*n*, `day-of-month` *n* ("the third
+  Friday") → 35*n* — the longest wait between two runs, as for GMP.
+- **Targets:** the schedule's own subset (`assets`) where it names one, else the
+  site's scope. Addresses, CIDR networks, ranges (InsightVM's `a - b` becomes
+  `a-b`) and hostnames as written; excluded addresses cut out of the spans. An
+  asset group stands for the addresses of its current members, a dynamic site
+  for those of its current assets — membership as of the call. A target scanned
+  by several schedules keeps the shortest interval.
+
+The output file is `insightvm-scan-coverage-<console>-<UTC timestamp>.txt`
+(`text/plain`). A table without rows is returned too.
+
+**Permissions.** The assets and the findings need an account that may see the
+assets; the scan coverage one that may read the sites, their scan schedules
+and targets (site-owner rights or "Manage Sites", depending on the console's
+role setup). A missing permission is reported as such (403), naming what could
+not be read.
 
 ### Credentials and host keys
 

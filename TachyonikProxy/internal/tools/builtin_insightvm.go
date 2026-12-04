@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Tachyonik GmbH
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The InsightVM built-in: a Rapid7 InsightVM Security Console's host inventory,
-// and the test of the credential that reads it.
+// The InsightVM built-ins: a Rapid7 InsightVM Security Console's host
+// inventory, its current vulnerability findings and its scan coverage, and the
+// test of the credential that reads them.
 //
 // It follows the GMP built-in in everything the platform sees — the console's
 // address comes from the tool installation, the account from the credential
@@ -25,8 +26,14 @@ import (
 	"tachyonik/tachyonikproxy/internal/insightvm"
 )
 
-// builtinInsightVMGetAssets is the command naming the InsightVM host inventory.
-const builtinInsightVMGetAssets = BuiltinPrefix + "insightvm-get-assets"
+// The commands naming the InsightVM built-ins: the host inventory, the current
+// vulnerability findings (the counterpart of gmp-get-results) and the scan
+// coverage (of gmp-get-scan-coverage).
+const (
+	builtinInsightVMGetAssets       = BuiltinPrefix + "insightvm-get-assets"
+	builtinInsightVMGetResults      = BuiltinPrefix + "insightvm-get-results"
+	builtinInsightVMGetScanCoverage = BuiltinPrefix + "insightvm-get-scan-coverage"
+)
 
 // InsightVMTarget is how to reach a console, as the call's arguments describe
 // it.
@@ -100,7 +107,7 @@ func insightvmGetAssets(tool *config.ToolConfig, args map[string]interface{}, se
 				IsError: true,
 			}, nil
 		}
-		return &ToolResult{Content: describeInsightVMError(target, err), IsError: true}, nil
+		return &ToolResult{Content: describeInsightVMError(target, err, "assets"), IsError: true}, nil
 	}
 
 	filename := insightvmAssetsFilename(target.Host, time.Now())
@@ -122,11 +129,123 @@ func insightvmAssetsFilename(host string, at time.Time) string {
 	return fmt.Sprintf("insightvm-host-assets-%s-%s.json", filenameSafe(host), at.UTC().Format("20060102T150405Z"))
 }
 
+// insightvmGetResults fetches the console's current vulnerability findings —
+// every asset's, with the console's exceptions applied — and returns them as
+// one output file (internal/insightvm, findings.go).
+func insightvmGetResults(tool *config.ToolConfig, args map[string]interface{}, secrets Secrets) (*ToolResult, error) {
+	target, err := insightvmTargetFromArgs(args)
+	if err != nil {
+		return &ToolResult{Content: err.Error(), IsError: true}, nil
+	}
+	timeout := time.Duration(tool.Timeout) * time.Second
+	if timeout <= 0 {
+		timeout = 900 * time.Second
+	}
+	client, err := newInsightVMClient(target, secrets, timeout)
+	if err != nil {
+		return &ToolResult{Content: err.Error(), IsError: true}, nil
+	}
+	limit := tool.MaxOutputBytes
+	if limit <= 0 {
+		limit = defaultMaxOutputBytes
+	}
+	client.MaxDocumentBytes = limit
+
+	findings, err := client.Findings()
+	if err != nil {
+		var tooLarge *insightvm.DocumentTooLargeError
+		if errors.As(err, &tooLarge) {
+			return &ToolResult{
+				Content: fmt.Sprintf("the vulnerability findings of %s are larger than this tool's max_output_bytes of %d — raise it in the tool rule",
+					target.Host, limit),
+				IsError: true,
+			}, nil
+		}
+		return &ToolResult{Content: describeInsightVMError(target, err, "vulnerability findings"), IsError: true}, nil
+	}
+
+	filename := insightvmResultsFilename(target.Host, time.Now())
+	logger.Infof("insightvm-get-results: %d finding(s) of %d distinct vulnerabilities on %d asset(s) from %s, %d bytes, as %s",
+		findings.Findings, findings.Vulnerabilities, findings.Assets, target.Host, len(findings.Document), filename)
+	return &ToolResult{
+		Content: fmt.Sprintf("Retrieved %s (%d distinct vulnerabilities) on %s from %s (%d bytes) as %s.",
+			countOf(findings.Findings, "vulnerability finding"), findings.Vulnerabilities,
+			countOf(findings.Assets, "asset"), target.Host, len(findings.Document), filename),
+		OutputFiles: []OutputFile{{
+			Filename: filename,
+			MimeType: "application/json",
+			Data:     base64.StdEncoding.EncodeToString(findings.Document),
+		}},
+	}, nil
+}
+
+// insightvmGetScanCoverage works out which hosts the console scans on a
+// schedule, and how often, from its sites and their schedules, as the same
+// "target|scan-interval" table gmp-get-scan-coverage returns. A table without
+// rows is returned too: nothing scanned on a schedule is an answer.
+func insightvmGetScanCoverage(tool *config.ToolConfig, args map[string]interface{}, secrets Secrets) (*ToolResult, error) {
+	target, err := insightvmTargetFromArgs(args)
+	if err != nil {
+		return &ToolResult{Content: err.Error(), IsError: true}, nil
+	}
+	timeout := time.Duration(tool.Timeout) * time.Second
+	if timeout <= 0 {
+		timeout = 120 * time.Second
+	}
+	client, err := newInsightVMClient(target, secrets, timeout)
+	if err != nil {
+		return &ToolResult{Content: err.Error(), IsError: true}, nil
+	}
+
+	table, err := client.ScanCoverage()
+	if err != nil {
+		return &ToolResult{Content: describeInsightVMError(target, err, "the scan coverage"), IsError: true}, nil
+	}
+	for _, s := range table.Skipped {
+		logger.Infof("insightvm-get-scan-coverage: %s left out: %s", s.Task, s.Reason)
+	}
+	doc := table.Render()
+	limit := tool.MaxOutputBytes
+	if limit <= 0 {
+		limit = defaultMaxOutputBytes
+	}
+	if len(doc) > limit {
+		return &ToolResult{
+			Content: fmt.Sprintf("the scan coverage of %s is larger than this tool's max_output_bytes of %d — raise it in the tool rule", target.Host, limit),
+			IsError: true,
+		}, nil
+	}
+	now := time.Now()
+	filename := insightvmScanCoverageFilename(target.Host, now)
+	logger.Infof("insightvm-get-scan-coverage: %d target(s) from %d scheduled scan(s) on %s, %d bytes, as %s",
+		len(table.Rows), table.Scheduled, target.Host, len(doc), filename)
+	return &ToolResult{
+		Content: fmt.Sprintf("Retrieved the scan coverage of %s: %d targets from %d scheduled scans (%d schedules left out) as %s.",
+			target.Host, len(table.Rows), table.Scheduled, len(table.Skipped), filename),
+		OutputFiles: []OutputFile{{
+			Filename: filename,
+			MimeType: "text/plain",
+			Data:     base64.StdEncoding.EncodeToString(doc),
+		}},
+	}, nil
+}
+
+// insightvmResultsFilename and insightvmScanCoverageFilename name the files
+// after the console and the time, like their GMP counterparts.
+func insightvmResultsFilename(host string, at time.Time) string {
+	return fmt.Sprintf("insightvm-results-%s-%s.json", filenameSafe(host), at.UTC().Format("20060102T150405Z"))
+}
+
+func insightvmScanCoverageFilename(host string, at time.Time) string {
+	return fmt.Sprintf("insightvm-scan-coverage-%s-%s.txt", filenameSafe(host), at.UTC().Format("20060102T150405Z"))
+}
+
 // describeInsightVMError turns a failure into something an operator can act
 // on, saying whose problem it is: a certificate or credential is fixed in
 // Tachyonik, an account's role on the console, an unreachable console on the
-// network. Never includes the credential.
-func describeInsightVMError(target InsightVMTarget, err error) string {
+// network. what names what was being read ("assets"). Never includes the
+// credential.
+func describeInsightVMError(target InsightVMTarget, err error, what string) string {
 	var uc *insightvm.UnknownCertificateError
 	if errors.As(err, &uc) {
 		if uc.Expected == "" {
@@ -138,9 +257,9 @@ func describeInsightVMError(target InsightVMTarget, err error) string {
 		return fmt.Sprintf("the console at %s refused the credential's username or password (an account with two-factor authentication cannot be used): %v", target.Host, err)
 	}
 	if insightvm.IsForbidden(err) {
-		return fmt.Sprintf("the console at %s accepted the credential, but the account may not read assets: %v", target.Host, err)
+		return fmt.Sprintf("the console at %s accepted the credential, but the account may not read %s — give it the role that may: %v", target.Host, what, err)
 	}
-	return fmt.Sprintf("could not get assets from %s: %v", target.Host, err)
+	return fmt.Sprintf("could not get %s from %s: %v", what, target.Host, err)
 }
 
 // TestInsightVMCredential checks that the linked credential may read the
@@ -173,13 +292,13 @@ func testInsightVMCredential(args map[string]interface{}, secrets Secrets) Crede
 				HostKeyFingerprint: uc.Got,
 				HostKeyUnconfirmed: uc.Expected == "",
 				HostKeyMismatch:    uc.Expected != "",
-				Message:            describeInsightVMError(target, err),
+				Message:            describeInsightVMError(target, err, "assets"),
 			}
 		}
 		return CredentialTestResult{
 			AuthFailed:         insightvm.IsAuthFailure(err),
 			HostKeyFingerprint: secrets.HostKey,
-			Message:            describeInsightVMError(target, err),
+			Message:            describeInsightVMError(target, err, "assets"),
 		}
 	}
 	return CredentialTestResult{

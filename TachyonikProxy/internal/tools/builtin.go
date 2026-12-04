@@ -69,11 +69,13 @@ type builtinFunc func(tool *config.ToolConfig, args map[string]interface{}, secr
 
 // builtins maps each built-in's command to its implementation.
 var builtins = map[string]builtinFunc{
-	builtinGMPGetHosts:        gmpGetHosts,
-	builtinGMPGetResults:      gmpGetResults,
-	builtinGMPGetScanCoverage: gmpGetScanCoverage,
-	builtinInsightVMGetAssets: insightvmGetAssets,
-	builtinHDScan:             hdScan,
+	builtinGMPGetHosts:              gmpGetHosts,
+	builtinGMPGetResults:            gmpGetResults,
+	builtinGMPGetScanCoverage:       gmpGetScanCoverage,
+	builtinInsightVMGetAssets:       insightvmGetAssets,
+	builtinInsightVMGetResults:      insightvmGetResults,
+	builtinInsightVMGetScanCoverage: insightvmGetScanCoverage,
+	builtinHDScan:                   hdScan,
 }
 
 // BuiltinNames lists the built-ins this proxy has, without the prefix and

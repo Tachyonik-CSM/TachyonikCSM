@@ -2,13 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Tachyonik GmbH
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Reading a target's host list and taking its excluded hosts out of it.
+// Reading a scan target's host list and taking its excluded hosts out of it.
 //
-// A GMP target names its hosts as one comma-separated string mixing single
-// addresses, CIDR networks, address ranges — in full ("10.0.0.1-10.0.0.9") or
-// with only the last IPv4 octet ("10.0.0.1-9") — and hostnames. The coverage
-// table wants one target per row, in as few forms as possible: an address, a
-// CIDR network, a full range, or a hostname.
+// A scanner names the hosts it scans as a list mixing single addresses, CIDR
+// networks, address ranges — in full ("10.0.0.1-10.0.0.9", also with spaces
+// around the dash as InsightVM writes it) or, as GMP allows, with only the last
+// IPv4 octet ("10.0.0.1-9") — and hostnames. The coverage table wants one
+// target per row, in as few forms as possible: an address, a CIDR network, a
+// full range, or a hostname.
 
 package scancoverage
 
@@ -18,8 +19,8 @@ import (
 	"strings"
 )
 
-// hostSpec is one entry of a host list: an address span, or a hostname.
-type hostSpec struct {
+// Spec is one entry of a host list: an address span, or a hostname.
+type Spec struct {
 	lo, hi netip.Addr // the span, for an address, network or range
 	// prefix is the network the span was given as, when it was; a span cut
 	// by an exclusion is written as a range instead.
@@ -27,12 +28,12 @@ type hostSpec struct {
 	name   string // the hostname, lowercased, when not an address
 }
 
-func (h hostSpec) isAddr() bool { return h.lo.IsValid() }
+func (h Spec) IsAddr() bool { return h.lo.IsValid() }
 
 // String writes the spec in the table's forms.
-func (h hostSpec) String() string {
+func (h Spec) String() string {
 	switch {
-	case !h.isAddr():
+	case !h.IsAddr():
 		return h.name
 	case h.lo == h.hi:
 		return h.lo.String()
@@ -43,16 +44,16 @@ func (h hostSpec) String() string {
 	}
 }
 
-// parseHostList splits a GMP host list. Entries that are neither an address
+// ParseList splits a host list at commas and line breaks. Entries that are neither an address
 // form nor a plausible hostname come back in invalid rather than being
 // guessed at.
-func parseHostList(list string) (specs []hostSpec, invalid []string) {
+func ParseList(list string) (specs []Spec, invalid []string) {
 	for _, raw := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == '\n' || r == '\r' }) {
 		entry := strings.TrimSpace(raw)
 		if entry == "" {
 			continue
 		}
-		if spec, ok := parseHost(entry); ok {
+		if spec, ok := Parse(entry); ok {
 			specs = append(specs, spec)
 		} else {
 			invalid = append(invalid, entry)
@@ -61,18 +62,18 @@ func parseHostList(list string) (specs []hostSpec, invalid []string) {
 	return specs, invalid
 }
 
-func parseHost(entry string) (hostSpec, bool) {
+func Parse(entry string) (Spec, bool) {
 	if strings.Contains(entry, "/") {
 		p, err := netip.ParsePrefix(entry)
 		if err != nil {
-			return hostSpec{}, false
+			return Spec{}, false
 		}
 		p = p.Masked()
-		return hostSpec{lo: p.Addr(), hi: lastAddr(p), prefix: p}, true
+		return Spec{lo: p.Addr(), hi: lastAddr(p), prefix: p}, true
 	}
 	if a, err := netip.ParseAddr(entry); err == nil {
 		a = a.WithZone("")
-		return hostSpec{lo: a, hi: a}, true
+		return Spec{lo: a, hi: a}, true
 	}
 	// A dash is a range only when what precedes it is an address — hostnames
 	// contain dashes too.
@@ -89,15 +90,15 @@ func parseHost(entry string) (hostSpec, bool) {
 				}
 			}
 			if err != nil || hi.Is4() != lo.Is4() || hi.Less(lo) {
-				return hostSpec{}, false
+				return Spec{}, false
 			}
-			return hostSpec{lo: lo, hi: hi}, true
+			return Spec{lo: lo, hi: hi}, true
 		}
 	}
 	if isHostname(entry) {
-		return hostSpec{name: strings.ToLower(entry)}, true
+		return Spec{name: strings.ToLower(entry)}, true
 	}
-	return hostSpec{}, false
+	return Spec{}, false
 }
 
 // isHostname accepts the characters a DNS name is made of. Anything else —
@@ -133,18 +134,18 @@ func lastAddr(p netip.Prefix) netip.Addr {
 	return a
 }
 
-// subtract takes the excluded hosts out of the included ones. An address span
+// Subtract takes the excluded hosts out of the included ones. An address span
 // loses every excluded address in it and may fall apart into several; a
 // hostname goes when the same name is excluded. Excluded hostnames cannot be
 // taken out of an address span — which addresses they stand for is not known
 // here — and are left alone.
-func subtract(include, exclude []hostSpec) []hostSpec {
-	var out []hostSpec
+func Subtract(include, exclude []Spec) []Spec {
+	var out []Spec
 	for _, inc := range include {
-		if !inc.isAddr() {
+		if !inc.IsAddr() {
 			excluded := false
 			for _, ex := range exclude {
-				if !ex.isAddr() && ex.name == inc.name {
+				if !ex.IsAddr() && ex.name == inc.name {
 					excluded = true
 					break
 				}
@@ -154,12 +155,12 @@ func subtract(include, exclude []hostSpec) []hostSpec {
 			}
 			continue
 		}
-		pieces := []hostSpec{inc}
+		pieces := []Spec{inc}
 		for _, ex := range exclude {
-			if !ex.isAddr() || ex.lo.Is4() != inc.lo.Is4() {
+			if !ex.IsAddr() || ex.lo.Is4() != inc.lo.Is4() {
 				continue
 			}
-			var next []hostSpec
+			var next []Spec
 			for _, p := range pieces {
 				next = append(next, cut(p, ex.lo, ex.hi)...)
 			}
@@ -171,16 +172,16 @@ func subtract(include, exclude []hostSpec) []hostSpec {
 }
 
 // cut removes lo..hi from the span p.
-func cut(p hostSpec, lo, hi netip.Addr) []hostSpec {
+func cut(p Spec, lo, hi netip.Addr) []Spec {
 	if hi.Less(p.lo) || p.hi.Less(lo) {
-		return []hostSpec{p}
+		return []Spec{p}
 	}
-	var out []hostSpec
+	var out []Spec
 	if p.lo.Less(lo) {
-		out = append(out, hostSpec{lo: p.lo, hi: lo.Prev()})
+		out = append(out, Spec{lo: p.lo, hi: lo.Prev()})
 	}
 	if hi.Less(p.hi) {
-		out = append(out, hostSpec{lo: hi.Next(), hi: p.hi})
+		out = append(out, Spec{lo: hi.Next(), hi: p.hi})
 	}
 	return out
 }

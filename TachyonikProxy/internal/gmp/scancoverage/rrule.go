@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	sc "tachyonik/tachyonikproxy/internal/scancoverage"
 )
 
 // recurrence is the repeating part of a schedule.
@@ -252,10 +254,4 @@ func (r *recurrence) ended(now time.Time) (bool, error) {
 }
 
 // intervalDays rounds a wait up to whole days, at least one.
-func intervalDays(gap time.Duration) int {
-	days := int(math.Ceil(gap.Hours() / 24))
-	if days < 1 {
-		days = 1
-	}
-	return days
-}
+func intervalDays(gap time.Duration) int { return sc.IntervalDays(gap) }

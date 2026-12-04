@@ -102,34 +102,6 @@ func TestARuleNotUnderstoodIsRefused(t *testing.T) {
 	}
 }
 
-func TestAHostListBecomesOneEntryEach(t *testing.T) {
-	specs, invalid := parseHostList("192.168.1.5, 10.0.0.0/24,10.1.1.1-20 ,10.2.0.1-10.2.0.9, web-01.example.org, 2001:db8::1, 192.168.2.7/32, bad|name")
-	var got []string
-	for _, s := range specs {
-		got = append(got, s.String())
-	}
-	want := "192.168.1.5 10.0.0.0/24 10.1.1.1-10.1.1.20 10.2.0.1-10.2.0.9 web-01.example.org 2001:db8::1 192.168.2.7"
-	if strings.Join(got, " ") != want {
-		t.Errorf("got %v\nwant %s", got, want)
-	}
-	if len(invalid) != 1 || invalid[0] != "bad|name" {
-		t.Errorf("invalid = %v", invalid)
-	}
-}
-
-func TestExcludedHostsAreCutOut(t *testing.T) {
-	inc, _ := parseHostList("10.0.0.0/24, 10.9.9.9, host-a, host-b")
-	exc, _ := parseHostList("10.0.0.5, 10.0.0.10-10.0.0.20, 10.0.0.255, host-b, 2001:db8::1")
-	var got []string
-	for _, s := range subtract(inc, exc) {
-		got = append(got, s.String())
-	}
-	want := "10.0.0.0-10.0.0.4 10.0.0.6-10.0.0.9 10.0.0.21-10.0.0.254 10.9.9.9 host-a"
-	if strings.Join(got, " ") != want {
-		t.Errorf("got %v\nwant %s", got, want)
-	}
-}
-
 const targetsDoc = `<get_targets_response status="200" status_text="OK">
 <target id="t-lab"><name>Lab</name><hosts>192.168.10.54</hosts><exclude_hosts></exclude_hosts></target>
 <target id="t-net"><name>Net</name><hosts>192.168.10.0/24, scanner.lab</hosts><exclude_hosts>192.168.10.1</exclude_hosts></target>

@@ -150,3 +150,106 @@ func TestInsightVMCredentialTest(t *testing.T) {
 		t.Errorf("working: %+v", r)
 	}
 }
+
+func TestInsightVMResultsAndCoverageAreBuiltIns(t *testing.T) {
+	names := strings.Join(BuiltinNames(), " ")
+	for _, want := range []string{"insightvm-get-assets", "insightvm-get-results", "insightvm-get-scan-coverage"} {
+		if !strings.Contains(names, want) {
+			t.Errorf("%s missing from %s", want, names)
+		}
+	}
+	at := time.Date(2026, 12, 4, 15, 30, 5, 0, time.UTC)
+	if got := insightvmResultsFilename("10.0.0.9", at); got != "insightvm-results-10.0.0.9-20261204T153005Z.json" {
+		t.Errorf("results file %q", got)
+	}
+	if got := insightvmScanCoverageFilename("10.0.0.9", at); got != "insightvm-scan-coverage-10.0.0.9-20261204T153005Z.txt" {
+		t.Errorf("coverage file %q", got)
+	}
+	for name, run := range map[string]builtinFunc{"results": insightvmGetResults, "coverage": insightvmGetScanCoverage} {
+		res, err := run(&config.ToolConfig{}, map[string]interface{}{"host": "192.0.2.1"}, Secrets{})
+		if err != nil || !res.IsError || !strings.Contains(res.Content, "no credential") {
+			t.Errorf("%s without a credential: %+v, %v", name, res, err)
+		}
+	}
+}
+
+// fakeInsightVMConsole answers the paths the results and the coverage read,
+// for the password "right".
+func fakeInsightVMConsole(t *testing.T) (host string, port int, fingerprint string) {
+	t.Helper()
+	answers := map[string]interface{}{
+		"/api/3/assets": map[string]interface{}{
+			"resources": []interface{}{map[string]interface{}{"id": 1, "ip": "10.0.0.1", "vulnerabilities": map[string]int{"total": 1}}},
+			"page":      map[string]int{"number": 0, "size": 100, "totalPages": 1, "totalResources": 1},
+		},
+		"/api/3/assets/1/vulnerabilities": map[string]interface{}{
+			"resources": []interface{}{map[string]interface{}{"id": "v1", "status": "vulnerable",
+				"results": []interface{}{map[string]interface{}{"port": 22, "protocol": "tcp", "status": "vulnerable"}}}},
+			"page": map[string]int{"number": 0, "size": 100, "totalPages": 1, "totalResources": 1},
+		},
+		"/api/3/vulnerabilities/v1": map[string]interface{}{"id": "v1", "title": "Weak SSH", "severityScore": 4},
+		"/api/3/sites": map[string]interface{}{
+			"resources": []interface{}{map[string]interface{}{"id": 5, "name": "Lab", "type": "static"}},
+			"page":      map[string]int{"number": 0, "size": 100, "totalPages": 1, "totalResources": 1},
+		},
+		"/api/3/sites/5/scan_schedules": map[string]interface{}{"resources": []interface{}{map[string]interface{}{
+			"id": 1, "enabled": true, "repeat": map[string]interface{}{"every": "day", "interval": 1}, "nextRuntimes": []string{"2026-12-05T01:00:00Z"}}}},
+		"/api/3/sites/5/included_targets":      map[string]interface{}{"addresses": []string{"10.0.0.0/30"}},
+		"/api/3/sites/5/excluded_targets":      map[string]interface{}{"addresses": []string{}},
+		"/api/3/sites/5/included_asset_groups": map[string]interface{}{"resources": []interface{}{}},
+		"/api/3/sites/5/excluded_asset_groups": map[string]interface{}{"resources": []interface{}{}},
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pw, _ := r.BasicAuth(); pw != "right" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		a, ok := answers[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(a)
+	}))
+	t.Cleanup(srv.Close)
+	h, p, _ := net.SplitHostPort(strings.TrimPrefix(srv.URL, "https://"))
+	port, _ = strconv.Atoi(p)
+	return h, port, insightvm.Fingerprint(srv.Certificate())
+}
+
+func TestInsightVMResultsAndCoverageThroughTheRegistry(t *testing.T) {
+	host, port, fp := fakeInsightVMConsole(t)
+	schema := config.JSONSchemaString(`{"properties":{"host":{"type":"string"},"port":{"type":"integer"}},"required":["host"]}`)
+	results := config.ToolConfig{Name: "insightvm get latest vulnerability results", Command: builtinInsightVMGetResults,
+		AllowedChars: `a-zA-Z0-9.:_\-`, Timeout: 10, ArgsSchema: schema}
+	coverage := config.ToolConfig{Name: "insightvm get scan coverage", Command: builtinInsightVMGetScanCoverage,
+		AllowedChars: `a-zA-Z0-9.:_\-`, Timeout: 10, ArgsSchema: schema}
+	reg := NewRegistry([]config.ToolConfig{results, coverage}, nil)
+	args := map[string]interface{}{"host": host, "port": float64(port)}
+	secrets := Secrets{Login: "nxadmin", Password: "right", HostKey: fp}
+
+	res, err := reg.CallTool(results.Name, args, secrets)
+	if err != nil || res.IsError || len(res.OutputFiles) != 1 {
+		t.Fatalf("results: %+v, %v", res, err)
+	}
+	doc, _ := base64.StdEncoding.DecodeString(res.OutputFiles[0].Data)
+	if !strings.Contains(string(doc), `"title":"Weak SSH"`) || !strings.Contains(res.Content, "Retrieved 1 vulnerability finding (1 distinct vulnerabilities) on 1 asset") {
+		t.Errorf("results: %s / %s", res.Content, doc)
+	}
+
+	res, err = reg.CallTool(coverage.Name, args, secrets)
+	if err != nil || res.IsError || len(res.OutputFiles) != 1 || res.OutputFiles[0].MimeType != "text/plain" {
+		t.Fatalf("coverage: %+v, %v", res, err)
+	}
+	table, _ := base64.StdEncoding.DecodeString(res.OutputFiles[0].Data)
+	if string(table) != "target|scan-interval\n10.0.0.0/30|1\n" {
+		t.Errorf("coverage table %q", table)
+	}
+
+	// A refused password is said as such.
+	secrets.Password = "wrong"
+	res, _ = reg.CallTool(coverage.Name, args, secrets)
+	if !res.IsError || !strings.Contains(res.Content, "refused the credential") {
+		t.Errorf("refused: %+v", res)
+	}
+}
