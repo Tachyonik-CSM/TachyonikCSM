@@ -113,6 +113,7 @@ func insightvmGetAssets(tool *config.ToolConfig, args map[string]interface{}, se
 	filename := insightvmAssetsFilename(target.Host, time.Now())
 	logger.Infof("insightvm-get-assets: %d asset(s) from %s, %d bytes, as %s", assets.Count, target.Host, len(assets.Document), filename)
 	return &ToolResult{
+		ToolVersion: insightvmToolVersion(client),
 		Content: fmt.Sprintf("Retrieved %d host assets from %s (%d bytes) as %s.",
 			assets.Count, target.Host, len(assets.Document), filename),
 		OutputFiles: []OutputFile{{
@@ -168,6 +169,7 @@ func insightvmGetResults(tool *config.ToolConfig, args map[string]interface{}, s
 	logger.Infof("insightvm-get-results: %d finding(s) of %d distinct vulnerabilities on %d asset(s) from %s, %d bytes, as %s",
 		findings.Findings, findings.Vulnerabilities, findings.Assets, target.Host, len(findings.Document), filename)
 	return &ToolResult{
+		ToolVersion: insightvmToolVersion(client),
 		Content: fmt.Sprintf("Retrieved %s (%d distinct vulnerabilities) on %s from %s (%d bytes) as %s.",
 			countOf(findings.Findings, "vulnerability finding"), findings.Vulnerabilities,
 			countOf(findings.Assets, "asset"), target.Host, len(findings.Document), filename),
@@ -220,6 +222,7 @@ func insightvmGetScanCoverage(tool *config.ToolConfig, args map[string]interface
 	logger.Infof("insightvm-get-scan-coverage: %d target(s) from %d scheduled scan(s) on %s, %d bytes, as %s",
 		len(table.Rows), table.Scheduled, target.Host, len(doc), filename)
 	return &ToolResult{
+		ToolVersion: insightvmToolVersion(client),
 		Content: fmt.Sprintf("Retrieved the scan coverage of %s: %d targets from %d scheduled scans (%d schedules left out) as %s.",
 			target.Host, len(table.Rows), table.Scheduled, len(table.Skipped), filename),
 		OutputFiles: []OutputFile{{
@@ -301,9 +304,15 @@ func testInsightVMCredential(args map[string]interface{}, secrets Secrets) Crede
 			Message:            describeInsightVMError(target, err, "assets"),
 		}
 	}
+	version := insightvmToolVersion(client)
+	message := fmt.Sprintf("Signed in to %s as %s; the account can read %d assets.", target.Host, secrets.Login, total)
+	if version != "" {
+		message = fmt.Sprintf("Signed in to %s as %s (InsightVM %s); the account can read %d assets.", target.Host, secrets.Login, version, total)
+	}
 	return CredentialTestResult{
 		OK:                 true,
+		Version:            version,
 		HostKeyFingerprint: secrets.HostKey,
-		Message:            fmt.Sprintf("Signed in to %s as %s; the account can read %d assets.", target.Host, secrets.Login, total),
+		Message:            message,
 	}
 }

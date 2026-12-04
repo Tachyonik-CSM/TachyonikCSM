@@ -143,6 +143,7 @@ func gmpGetHosts(tool *config.ToolConfig, args map[string]interface{}, secrets S
 	logger.Infof("gmp-get-hosts: %d asset record(s), %d distinct host(s), from %s, %d bytes, as %s",
 		assets.Count, assets.Hosts, target.Host, len(assets.Document), filename)
 	return &ToolResult{
+		ToolVersion: gmpToolVersion(client),
 		// Records and hosts both: the appliance can hold several records of one
 		// host, which the import merges, so the record count alone overstates
 		// the assets an import will show.
@@ -246,6 +247,7 @@ func gmpGetResults(tool *config.ToolConfig, args map[string]interface{}, secrets
 	}
 
 	return &ToolResult{
+		ToolVersion: gmpToolVersion(client),
 		Content: fmt.Sprintf("Retrieved %d results from the latest reports of %d scan tasks on %s (%d bytes) as %d files.",
 			total, len(reports), target.Host, used, len(files)),
 		OutputFiles: files,
@@ -316,6 +318,7 @@ func gmpGetScanCoverage(tool *config.ToolConfig, args map[string]interface{}, se
 	logger.Infof("gmp-get-scan-coverage: %d target(s) from %d scheduled task(s) on %s, %d bytes, as %s",
 		len(table.Rows), table.Scheduled, target.Host, len(doc), filename)
 	return &ToolResult{
+		ToolVersion: gmpToolVersion(client),
 		Content: fmt.Sprintf("Retrieved the scan coverage of %s: %d targets from %d scheduled scan tasks (%d tasks left out) as %s.",
 			target.Host, len(table.Rows), table.Scheduled, len(table.Skipped), filename),
 		OutputFiles: []OutputFile{{
@@ -403,14 +406,15 @@ func testGMPCredential(args map[string]interface{}, secrets Secrets) CredentialT
 	}
 	defer client.Close()
 
-	version, err := client.Version()
+	info, err := client.VersionInfo()
 	if err != nil {
 		return CredentialTestResult{Message: describeGMPError(target, err)}
 	}
+	version := gmpToolVersionOf(info)
 	return CredentialTestResult{
 		OK:                 true,
 		Version:            version,
 		HostKeyFingerprint: secrets.HostKey,
-		Message:            fmt.Sprintf("Signed in to %s as %s (GMP %s).", target.Host, secrets.Login, version),
+		Message:            fmt.Sprintf("Signed in to %s as %s (%s).", target.Host, secrets.Login, version),
 	}
 }

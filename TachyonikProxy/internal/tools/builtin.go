@@ -168,8 +168,10 @@ func filenameSafe(host string) string {
 // that has to say what to do next.
 type CredentialTestResult struct {
 	OK bool `json:"ok"`
-	// Version is the appliance's protocol version, on success, where the
-	// protocol reports one (GMP does).
+	// Version is the tool's version as it reported it after the login, on
+	// success, where it reports one (toolversion.go): an InsightVM console's
+	// release, an OPENVAS SCAN appliance's — or, where it names none, its GMP
+	// version labelled "GMP 22.7".
 	Version string `json:"version,omitempty"`
 	// KeyKind says what HostKeyFingerprint is: "ssh" for an SSH host key,
 	// "tls" for a TLS certificate. The UI words its advice by it.

@@ -120,19 +120,34 @@ func (c *Client) Authenticate(username, password string) error {
 // Version returns the appliance's GMP version. Allowed before authenticating,
 // which makes it the cheapest proof that the transport works.
 func (c *Client) Version() (string, error) {
+	v, err := c.VersionInfo()
+	return v.Protocol, err
+}
+
+// VersionInfo is what get_version reports: the GMP protocol version, and —
+// where the appliance names it — the product's own release (vendor_version).
+// GMP 22.x defines only the first; the second is read when present.
+type VersionInfo struct {
+	Protocol string
+	Vendor   string
+}
+
+// VersionInfo asks get_version for both versions.
+func (c *Client) VersionInfo() (VersionInfo, error) {
 	var resp struct {
-		XMLName    xml.Name `xml:"get_version_response"`
-		Status     string   `xml:"status,attr"`
-		StatusText string   `xml:"status_text,attr"`
-		Version    string   `xml:"version"`
+		XMLName       xml.Name `xml:"get_version_response"`
+		Status        string   `xml:"status,attr"`
+		StatusText    string   `xml:"status_text,attr"`
+		Version       string   `xml:"version"`
+		VendorVersion string   `xml:"vendor_version"`
 	}
 	if err := c.roundTrip("get_version", "<get_version/>", &resp); err != nil {
-		return "", err
+		return VersionInfo{}, err
 	}
 	if resp.Status != "200" {
-		return "", &StatusError{Command: "get_version", Status: resp.Status, Text: resp.StatusText}
+		return VersionInfo{}, &StatusError{Command: "get_version", Status: resp.Status, Text: resp.StatusText}
 	}
-	return resp.Version, nil
+	return VersionInfo{Protocol: strings.TrimSpace(resp.Version), Vendor: strings.TrimSpace(resp.VendorVersion)}, nil
 }
 
 // HostAssets is the appliance's host inventory as it sent it.

@@ -134,6 +134,9 @@ func (p ToolCallParams) secrets() tools.Secrets {
 type ToolCallResult struct {
 	Content []interface{} `json:"content"`
 	IsError bool          `json:"isError,omitempty"`
+	// ToolVersion is the version the tool reported after a built-in logged in
+	// to it (docs/plans/tool-version-on-login.md); omitted otherwise.
+	ToolVersion string `json:"toolVersion,omitempty"`
 }
 
 type ContentBlock struct {
@@ -358,8 +361,9 @@ func (s *Server) handleToolsCall(req Request) *Response {
 	}
 
 	return okResp(req.ID, ToolCallResult{
-		Content: content,
-		IsError: result.IsError,
+		Content:     content,
+		IsError:     result.IsError,
+		ToolVersion: result.ToolVersion,
 	})
 }
 

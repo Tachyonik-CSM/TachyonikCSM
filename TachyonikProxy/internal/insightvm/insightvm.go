@@ -383,3 +383,24 @@ func truncate(s string) string {
 	}
 	return s
 }
+
+// ProductVersion is the console's release as GET /api/3/administration/info
+// reports it (version.semantic, e.g. "6.6.282"). The call may need more rights
+// than reading assets — the API document does not say which — so the caller
+// treats an error as "no version", never as a failed login.
+func (c *Client) ProductVersion() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.Timeout)
+	defer cancel()
+	var info struct {
+		Version *struct {
+			Semantic string `json:"semantic"`
+		} `json:"version"`
+	}
+	if err := c.getObject(ctx, "/api/3/administration/info", &info); err != nil {
+		return "", err
+	}
+	if info.Version == nil || strings.TrimSpace(info.Version.Semantic) == "" {
+		return "", fmt.Errorf("the console's information states no version")
+	}
+	return strings.TrimSpace(info.Version.Semantic), nil
+}

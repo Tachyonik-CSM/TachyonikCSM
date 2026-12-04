@@ -50,6 +50,10 @@ type ToolResult struct {
 	IsError     bool         `json:"isError,omitempty"`
 	ExitCode    int          `json:"exitCode"`
 	OutputFiles []OutputFile `json:"outputFiles,omitempty"`
+	// ToolVersion is the version the tool reported after the built-in logged
+	// in to it (toolversion.go); empty for binary tools and where it was not
+	// to be had.
+	ToolVersion string `json:"toolVersion,omitempty"`
 }
 
 // ValidateArgs validates tool arguments against the allowed_chars allowlist

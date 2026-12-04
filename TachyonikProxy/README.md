@@ -760,6 +760,21 @@ is a verdict a UI can act on: signed in, key not yet confirmed (with its
 fingerprint), key changed, or credential refused. `keyKind` says whether the
 fingerprint is an SSH host key (`ssh`) or a TLS certificate (`tls`).
 
+**The tool's version, once logged in.** A successful test answers `version`,
+and every successful call of a GMP or InsightVM built-in answers `toolVersion`
+beside `content` (`docs/plans/tool-version-on-login.md`), which TachyonikCSM
+shows in place of the version detection found without a login:
+
+- **GMP:** `get_version` on the authenticated session. The appliance's own
+  release where the answer names one (`vendor_version`), else the protocol
+  version labelled `GMP 22.7` — the release line, not the appliance's release.
+- **InsightVM:** `GET /api/3/administration/info` → `version.semantic`
+  (`6.6.282`). An account that may not read it simply reports no version.
+
+Read after the work is done, and never a condition: a version the tool will not
+give leaves it empty without failing the test or the call. At most 64
+printable characters.
+
 ### `web/certificate`
 
 An MCP method used by the *Read certificate* button in a tool's settings in

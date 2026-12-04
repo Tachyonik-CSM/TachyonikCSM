@@ -62,7 +62,7 @@ func TestLiveInsightVMFlow(t *testing.T) {
 		if err != nil || res.IsError {
 			t.Fatalf("%s: err=%v result=%+v", name, err, res)
 		}
-		t.Logf("%s: %s", name, res.Content)
+		t.Logf("%s: %s (tool version %q)", name, res.Content, res.ToolVersion)
 		if len(res.OutputFiles) != 1 {
 			t.Fatalf("%s: %d output files, want 1", name, len(res.OutputFiles))
 		}

@@ -66,7 +66,7 @@ func TestLiveGMPFlow(t *testing.T) {
 	if err != nil || res.IsError {
 		t.Fatalf("gmp-get-hosts: err=%v result=%+v", err, res)
 	}
-	t.Logf("gmp-get-hosts: %s", res.Content)
+	t.Logf("gmp-get-hosts: %s (tool version %q)", res.Content, res.ToolVersion)
 	if len(res.OutputFiles) != 1 {
 		t.Fatalf("got %d output files, want the appliance's document", len(res.OutputFiles))
 	}

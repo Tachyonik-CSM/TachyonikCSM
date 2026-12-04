@@ -187,7 +187,8 @@ func fakeInsightVMConsole(t *testing.T) (host string, port int, fingerprint stri
 				"results": []interface{}{map[string]interface{}{"port": 22, "protocol": "tcp", "status": "vulnerable"}}}},
 			"page": map[string]int{"number": 0, "size": 100, "totalPages": 1, "totalResources": 1},
 		},
-		"/api/3/vulnerabilities/v1": map[string]interface{}{"id": "v1", "title": "Weak SSH", "severityScore": 4},
+		"/api/3/vulnerabilities/v1":  map[string]interface{}{"id": "v1", "title": "Weak SSH", "severityScore": 4},
+		"/api/3/administration/info": map[string]interface{}{"version": map[string]interface{}{"semantic": "6.6.282", "build": "2026-11-30"}},
 		"/api/3/sites": map[string]interface{}{
 			"resources": []interface{}{map[string]interface{}{"id": 5, "name": "Lab", "type": "static"}},
 			"page":      map[string]int{"number": 0, "size": 100, "totalPages": 1, "totalResources": 1},
@@ -232,6 +233,9 @@ func TestInsightVMResultsAndCoverageThroughTheRegistry(t *testing.T) {
 	if err != nil || res.IsError || len(res.OutputFiles) != 1 {
 		t.Fatalf("results: %+v, %v", res, err)
 	}
+	if res.ToolVersion != "6.6.282" {
+		t.Errorf("results: tool version %q, want the console's release", res.ToolVersion)
+	}
 	doc, _ := base64.StdEncoding.DecodeString(res.OutputFiles[0].Data)
 	if !strings.Contains(string(doc), `"title":"Weak SSH"`) || !strings.Contains(res.Content, "Retrieved 1 vulnerability finding (1 distinct vulnerabilities) on 1 asset") {
 		t.Errorf("results: %s / %s", res.Content, doc)
@@ -240,6 +244,9 @@ func TestInsightVMResultsAndCoverageThroughTheRegistry(t *testing.T) {
 	res, err = reg.CallTool(coverage.Name, args, secrets)
 	if err != nil || res.IsError || len(res.OutputFiles) != 1 || res.OutputFiles[0].MimeType != "text/plain" {
 		t.Fatalf("coverage: %+v, %v", res, err)
+	}
+	if res.ToolVersion != "6.6.282" {
+		t.Errorf("coverage: tool version %q", res.ToolVersion)
 	}
 	table, _ := base64.StdEncoding.DecodeString(res.OutputFiles[0].Data)
 	if string(table) != "target|scan-interval\n10.0.0.0/30|1\n" {
@@ -251,5 +258,24 @@ func TestInsightVMResultsAndCoverageThroughTheRegistry(t *testing.T) {
 	res, _ = reg.CallTool(coverage.Name, args, secrets)
 	if !res.IsError || !strings.Contains(res.Content, "refused the credential") {
 		t.Errorf("refused: %+v", res)
+	}
+}
+
+// The credential test reports the console's release where the account may read
+// it, and still succeeds where it may not (fakeInsightVM answers the
+// information with an asset list, which states no version).
+func TestInsightVMCredentialTestReportsTheVersion(t *testing.T) {
+	host, port, fp := fakeInsightVMConsole(t)
+	r := TestInsightVMCredential(map[string]interface{}{"host": host, "port": float64(port)},
+		Secrets{Login: "nxadmin", Password: "right", HostKey: fp})
+	if !r.OK || r.Version != "6.6.282" || !strings.Contains(r.Message, "InsightVM 6.6.282") {
+		t.Errorf("with the information readable: %+v", r)
+	}
+
+	host, port, fp = fakeInsightVM(t, 2)
+	r = TestInsightVMCredential(map[string]interface{}{"host": host, "port": float64(port)},
+		Secrets{Login: "nxadmin", Password: "right", HostKey: fp})
+	if !r.OK || r.Version != "" {
+		t.Errorf("without a version: %+v", r)
 	}
 }

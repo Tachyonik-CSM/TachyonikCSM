@@ -298,3 +298,16 @@ func TestRecordsOfOneHostCountOnce(t *testing.T) {
 		t.Errorf("count = %d, hosts = %d, want 3 records of 2 hosts", assets.Count, assets.Hosts)
 	}
 }
+
+// get_version's vendor_version is read where the appliance sends one.
+func TestVersionInfoReadsTheVendorVersion(t *testing.T) {
+	body := `<get_version_response status="200" status_text="OK"><version>22.7</version><vendor_version>OPENVAS SCAN 24.10.2</vendor_version></get_version_response>`
+	v, err := New(&fakeTransport{response: strings.NewReader(body)}).VersionInfo()
+	if err != nil || v.Protocol != "22.7" || v.Vendor != "OPENVAS SCAN 24.10.2" {
+		t.Errorf("got %+v, %v", v, err)
+	}
+	v, err = New(&fakeTransport{response: strings.NewReader(`<get_version_response status="200"><version>22.8</version></get_version_response>`)}).VersionInfo()
+	if err != nil || v.Protocol != "22.8" || v.Vendor != "" {
+		t.Errorf("without vendor_version: %+v, %v", v, err)
+	}
+}
