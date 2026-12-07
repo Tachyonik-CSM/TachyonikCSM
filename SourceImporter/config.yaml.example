@@ -41,6 +41,10 @@ ai_manager:
 
 importer:
   poll_interval: 5                    # seconds between polls for new sources, above 0; default: 5
+  js_exec_timeout_seconds: 30         # max seconds one call into an import routine may run before it is
+                                      # interrupted and that source fails; above 0. The file cannot switch it
+                                      # off: only SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS=0 does.
+                                      # default: 30 — Env: SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS
 
 heartbeat:
   interval_seconds: 10                # liveness signal to SystemManager, seconds above 0; default: 10

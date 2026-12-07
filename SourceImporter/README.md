@@ -173,6 +173,7 @@ ai_manager:                            # AI provider + system prompt, read at ru
 
 importer:
   poll_interval: 5                     # seconds
+  js_exec_timeout_seconds: 30          # seconds one call into a routine may run
 
 heartbeat:
   interval_seconds: 10
@@ -203,6 +204,7 @@ Environment variables override configuration file values:
 | `SOURCEIMPORTER_AI_MANAGER_URL` | AIManager base URL | `http://localhost:8085` |
 | `AIMANAGER_INTERNAL_SERVICE_KEY` | AIManager service key | — |
 | `SOURCEIMPORTER_POLL_INTERVAL` | Seconds between polls for new sources, a whole number above 0 | `5` |
+| `SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS` | Seconds one call into an import routine may run before it is interrupted and that source fails, a whole number above 0; `0` switches the budget off (only here: in the file a `0` means the default) | `30` |
 | `SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS` | Liveness heartbeat interval, in whole seconds above 0 | `10` |
 | `SOURCEIMPORTER_LOG_FILE` | Log file path | `./sourceimporter.log` |
 | `SOURCEIMPORTER_LOG_TO_CONSOLE` | Log to console (`true`, `false`, `1` or `0`, any case) | `true` |
@@ -393,7 +395,8 @@ surface as an ordinary "Import failed" — no operator action is needed to recov
   its own, so nothing one file's import leaves behind reaches the next (another
   user's included), and the call stack is capped so runaway recursion fails that
   import instead of ending the process.
-- **30 seconds per routine.** goja cannot be preempted and this daemon polls on a
+- **30 seconds per routine, by default** (`importer.js_exec_timeout_seconds`,
+  SI-OPS-15). goja cannot be preempted and this daemon polls on a
   single goroutine, so a routine that never returns would silently stop every
   import until the process was restarted. The budget covers loading the routine,
   the call itself, and reading the result back (a property getter is routine code
@@ -403,7 +406,7 @@ surface as an ordinary "Import failed" — no operator action is needed to recov
   legitimate and leaves room for a per-user plan to raise its own limit. It is
   sized against what *parsing* a file costs rather than the file itself: building
   a DOM amplifies — measurably ~48x for XML and ~20x for JSON — and that happens
-  in Go before any routine runs, so the 30 s budget does not cover it. The read
+  in Go before any routine runs, so the execution budget does not cover it. The read
   cap is the only thing between an uploaded file and the heap it becomes.
 
 Each execution also gets a **fresh JavaScript VM**. Nothing a routine leaves in a

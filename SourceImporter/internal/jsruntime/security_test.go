@@ -35,11 +35,28 @@ const (
 	budgetSlack = 10 * time.Second
 )
 
-// newWithBudget is New with a shorter leash. It lives here rather than beside
-// New because nothing in the daemon may construct an executor with a budget
-// other than the real one.
+// newWithBudget is NewWithBudget, as the daemon builds an executor from its
+// setting (SI-OPS-15), with a shorter leash.
 func newWithBudget(d time.Duration) *JSImportExecutor {
-	return &JSImportExecutor{budget: d}
+	return NewWithBudget(d)
+}
+
+// A budget of 0 — only the environment may ask for it — switches the bound
+// off: a routine runs as long as it takes.
+func TestAZeroBudgetSwitchesTheBoundOff(t *testing.T) {
+	e := NewWithBudget(0)
+	if got := e.executionBudget(); got != 0 {
+		t.Fatalf("budget %s, want off", got)
+	}
+	if err := e.LoadFromString(`var importFunction = function (ctx) { var n = 0; for (var i = 0; i < 1e5; i++) { n += i; } return {}; };`); err != nil {
+		t.Fatalf("LoadFromString: %v", err)
+	}
+	if _, err := e.Execute(ImportContext{FileContent: "x", FileName: "f", SourceType: "t"}); err != nil {
+		t.Errorf("an unbounded routine failed: %v", err)
+	}
+	if got := (&JSImportExecutor{}).executionBudget(); got != ExecutionBudget {
+		t.Errorf("a zero-valued executor has %s, want the default %s", got, ExecutionBudget)
+	}
 }
 
 // A routine that never returns must be stopped, not waited for.

@@ -322,6 +322,11 @@ func logStartupConfig(cfg *config.Config) {
 	logger.Infof("  SystemManager URL: %s", cfg.SystemManager.URL)
 	logger.Infof("  AIManager URL: %s", cfg.AIManager.URL)
 	logger.Infof("  Poll Interval: %d seconds", cfg.Importer.PollInterval)
+	if cfg.Importer.JSExecTimeoutSeconds > 0 {
+		logger.Infof("  JS Exec Timeout: %ds", cfg.Importer.JSExecTimeoutSeconds)
+	} else {
+		logger.Infof("  JS Exec Timeout: off")
+	}
 	logger.Infof("  Log File: %s", cfg.Log.FilePath)
 	logger.Infof("  Log to Console: %v", cfg.Log.ToConsole)
 	logger.Infof("  Log to File: %v", cfg.Log.ToFile)

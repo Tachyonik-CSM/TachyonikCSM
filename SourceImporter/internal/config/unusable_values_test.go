@@ -19,6 +19,8 @@ func TestAnUnusableEnvironmentValueStopsTheService(t *testing.T) {
 		{"SOURCEIMPORTER_POLL_INTERVAL", "abc"},
 		{"SOURCEIMPORTER_POLL_INTERVAL", "0"},
 		{"SOURCEIMPORTER_POLL_INTERVAL", "5s"},
+		{"SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS", "-1"},
+		{"SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS", "30s"},
 		{"SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS", "-10"},
 		{"SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS", "1.5"},
 		{"SOURCEIMPORTER_LOG_TO_CONSOLE", "yes"},
@@ -52,6 +54,7 @@ func TestTheAcceptedSpellingsLoad(t *testing.T) {
 func TestAnUnusableFileValueStopsTheService(t *testing.T) {
 	for _, c := range []struct{ content, key string }{
 		{"importer:\n  poll_interval: -5\n", "importer.poll_interval"},
+		{"importer:\n  js_exec_timeout_seconds: -1\n", "importer.js_exec_timeout_seconds"},
 		{"heartbeat:\n  interval_seconds: -10\n", "heartbeat.interval_seconds"},
 		{"log:\n  level: verbose\n", "log.level"},
 	} {
@@ -81,5 +84,27 @@ func TestEveryFaultIsReportedAtOnce(t *testing.T) {
 		if !strings.Contains(err.Error(), s) {
 			t.Errorf("%s missing from %v", s, err)
 		}
+	}
+}
+
+// The execution budget (SI-OPS-15): 30 seconds by default, set by the file or
+// the environment; a 0 in the file is an absent key, and only the environment
+// switches it off, with 0.
+func TestTheExecutionBudgetIsASetting(t *testing.T) {
+	withConfig(t, "")
+	if cfg := mustLoad(t); cfg.Importer.JSExecTimeoutSeconds != 30 {
+		t.Errorf("default %d, want 30", cfg.Importer.JSExecTimeoutSeconds)
+	}
+	withConfig(t, "importer:\n  js_exec_timeout_seconds: 90\n")
+	if cfg := mustLoad(t); cfg.Importer.JSExecTimeoutSeconds != 90 {
+		t.Errorf("from the file %d, want 90", cfg.Importer.JSExecTimeoutSeconds)
+	}
+	withConfig(t, "importer:\n  js_exec_timeout_seconds: 0\n")
+	if cfg := mustLoad(t); cfg.Importer.JSExecTimeoutSeconds != 30 {
+		t.Errorf("a 0 in the file gave %d, want the default 30", cfg.Importer.JSExecTimeoutSeconds)
+	}
+	t.Setenv("SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS", "0")
+	if cfg := mustLoad(t); cfg.Importer.JSExecTimeoutSeconds != 0 {
+		t.Errorf("the environment's 0 gave %d, want off", cfg.Importer.JSExecTimeoutSeconds)
 	}
 }

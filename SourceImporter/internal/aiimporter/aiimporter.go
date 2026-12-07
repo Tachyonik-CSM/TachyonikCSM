@@ -146,7 +146,7 @@ func (ai *AIImporter) loadExecutorForRuleLocked(rule *aimanager.ImportRule) {
 		return
 	}
 
-	executor := jsruntime.New()
+	executor := ai.newExecutor()
 	if err := executor.LoadFromString(routine.Code); err != nil {
 		logger.Errorf("Failed to load routine %d code for import rule %d (%s): %v",
 			routine.ID, rule.ID, rule.Type, err)
@@ -249,7 +249,7 @@ func (ai *AIImporter) GenerateForRule(rule *aimanager.ImportRule) (*aimanager.Ro
 	version := fmt.Sprintf("v%s", time.Now().Format("20060102_150405"))
 
 	// Validate syntax by loading into a JS runtime
-	tempExecutor := jsruntime.New()
+	tempExecutor := ai.newExecutor()
 	if err := tempExecutor.LoadFromString(code); err != nil {
 		// Store as failed routine in AIManager
 		ai.storeRoutine(code, rule.ID, version, ruleModel, sha256Hex, "failed", fmt.Sprintf("Syntax validation failed: %v", err))
@@ -517,7 +517,7 @@ func (ai *AIImporter) RunImportTest(source *rscmanager.Source, routineID int64) 
 		return nil, fmt.Errorf("test routine %d is refused: %w", routineID, err)
 	}
 
-	executor := jsruntime.New()
+	executor := ai.newExecutor()
 	if err := executor.LoadFromString(routine.Code); err != nil {
 		return nil, fmt.Errorf("failed to load test routine %d code: %w", routineID, err)
 	}
@@ -754,4 +754,13 @@ func (ai *AIImporter) ClearStandingRequests(startedAt time.Time) {
 			logger.Errorf("Failed to clear the generation request of import rule %d: %v", rule.ID, err)
 		}
 	}
+}
+
+// newExecutor is an executor bounded by the configured execution budget
+// (SI-OPS-15); the default one without a configuration.
+func (ai *AIImporter) newExecutor() *jsruntime.JSImportExecutor {
+	if ai.cfg == nil {
+		return jsruntime.New()
+	}
+	return jsruntime.NewWithBudget(time.Duration(ai.cfg.Importer.JSExecTimeoutSeconds) * time.Second)
 }

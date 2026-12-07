@@ -124,9 +124,11 @@ type JSImportExecutor struct {
 	// real 30s each of them would cost half a minute of wall clock to assert
 	// something that is decided in the first millisecond.
 	budget time.Duration
+	// unbounded switches the budget off (NewWithBudget with 0).
+	unbounded bool
 }
 
-// ExecutionBudget bounds one routine run — loading its top-level code, or
+// ExecutionBudget is the default bound of one routine run — loading its top-level code, or
 // executing importFunction against one file. Generous for parsing a few
 // megabytes; a routine needing longer than this is looping.
 const ExecutionBudget = 30 * time.Second
@@ -193,14 +195,27 @@ func runGuarded(vm *goja.Runtime, timeout time.Duration, fn func() (goja.Value, 
 	return fn()
 }
 
-// New creates a new JSImportExecutor
+// New creates a new JSImportExecutor with the default budget.
 func New() *JSImportExecutor {
 	return &JSImportExecutor{budget: ExecutionBudget}
 }
 
+// NewWithBudget creates a JSImportExecutor whose calls are bounded by budget,
+// the setting importer.js_exec_timeout_seconds (SI-OPS-15). A budget of 0 or
+// less switches the bound off, as only the environment may ask for.
+func NewWithBudget(budget time.Duration) *JSImportExecutor {
+	if budget <= 0 {
+		return &JSImportExecutor{unbounded: true}
+	}
+	return &JSImportExecutor{budget: budget}
+}
+
 // executionBudget is the executor's budget, falling back to the default for a
-// zero-valued struct.
+// zero-valued struct; 0 when the bound is switched off.
 func (e *JSImportExecutor) executionBudget() time.Duration {
+	if e.unbounded {
+		return 0
+	}
 	if e.budget <= 0 {
 		return ExecutionBudget
 	}

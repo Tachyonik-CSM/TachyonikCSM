@@ -5,7 +5,7 @@
 // Package config loads the daemon's configuration from, in increasing order of
 // precedence, built-in defaults, config.yaml and environment variables.
 //
-// It covers the poll interval, the four service endpoints SourceImporter talks
+// It covers the poll interval, the routines' execution budget, the four service endpoints SourceImporter talks
 // to (ResourceManager, AssetManager, AIManager, SystemManager) with their
 // internal service keys, the SystemManager heartbeat, and logging. The AI
 // section holds only what a bootstrap needs: the authoritative AI assignment and
@@ -43,6 +43,10 @@ type HeartbeatConfig struct {
 
 type ImporterConfig struct {
 	PollInterval int
+	// JSExecTimeoutSeconds bounds one call into a routine (SI-SEC-08,
+	// SI-OPS-15). 0 switches the budget off, which only the environment can
+	// ask for: in the file a 0 cannot be told from an absent key.
+	JSExecTimeoutSeconds int
 }
 
 type ResourceManagerConfig struct {
@@ -93,7 +97,8 @@ type FileConfig struct {
 		InternalServiceKey string `yaml:"internal_service_key"`
 	} `yaml:"systemmanager"`
 	Importer struct {
-		PollInterval int `yaml:"poll_interval"`
+		PollInterval         int `yaml:"poll_interval"`
+		JSExecTimeoutSeconds int `yaml:"js_exec_timeout_seconds"`
 	} `yaml:"importer"`
 	Heartbeat struct {
 		IntervalSeconds int `yaml:"interval_seconds"`
@@ -135,7 +140,8 @@ func Load() (*Config, error) {
 			InternalServiceKey: "",
 		},
 		Importer: ImporterConfig{
-			PollInterval: 5,
+			PollInterval:         5,
+			JSExecTimeoutSeconds: 30,
 		},
 		Heartbeat: HeartbeatConfig{
 			IntervalSeconds: 10,
@@ -211,6 +217,7 @@ func applyFileConfig(cfg *Config, fileCfg *FileConfig, r *settings.Reader) {
 		cfg.SystemManager.InternalServiceKey = fileCfg.SystemManager.InternalServiceKey
 	}
 	r.FileInt("importer.poll_interval", fileCfg.Importer.PollInterval, &cfg.Importer.PollInterval, settings.Min(1))
+	r.FileInt("importer.js_exec_timeout_seconds", fileCfg.Importer.JSExecTimeoutSeconds, &cfg.Importer.JSExecTimeoutSeconds, settings.Min(1))
 	r.FileInt("heartbeat.interval_seconds", fileCfg.Heartbeat.IntervalSeconds, &cfg.Heartbeat.IntervalSeconds, settings.Min(1))
 	if fileCfg.AIManager.URL != "" {
 		cfg.AIManager.URL = fileCfg.AIManager.URL
@@ -248,6 +255,7 @@ func applyEnvOverrides(cfg *Config, r *settings.Reader) {
 		cfg.SystemManager.InternalServiceKey = key
 	}
 	r.Int("SOURCEIMPORTER_POLL_INTERVAL", &cfg.Importer.PollInterval, settings.Min(1))
+	r.Int("SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS", &cfg.Importer.JSExecTimeoutSeconds, settings.Min(1), settings.ZeroMeansOff())
 	r.Int("SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS", &cfg.Heartbeat.IntervalSeconds, settings.Min(1))
 	if aiMgrURL := os.Getenv("SOURCEIMPORTER_AI_MANAGER_URL"); aiMgrURL != "" {
 		cfg.AIManager.URL = aiMgrURL
