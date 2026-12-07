@@ -139,6 +139,11 @@ type Snapshot struct {
 	LastScan   time.Time `json:"lastScan"`
 	DurationMS int64     `json:"durationMs"`
 	Hosts      []Host    `json:"hosts"`
+	// Ports are those the sweep probed, and Trigger what started it:
+	// "startup", "schedule" or "manual" (netscan/get,
+	// docs/plans/proxy-scan-results-and-orphaned-tools.md).
+	Ports   []int  `json:"ports,omitempty"`
+	Trigger string `json:"trigger,omitempty"`
 }
 
 // Activity is what the sweep is doing right now, for the platform to show
@@ -169,6 +174,12 @@ type Scanner struct {
 	sweepFinished atomic.Int64 // unix nanoseconds of the last finished sweep; 0 before the first
 	client        *http.Client
 	roots         *x509.CertPool
+
+	// busy is held by the one sweep that may run at a time, whether the
+	// schedule or a "sweep now" (RunNow) started it. runCtx is Run's context,
+	// for sweeps started outside the loop.
+	busy   atomic.Bool
+	runCtx atomic.Value // context.Context
 
 	// defaultNetwork is the network this proxy sits in — derived from its
 	// primary IPv4, or named by netscan.network. It is the proxy's own fact
@@ -535,8 +546,9 @@ func (s *Scanner) Pending() bool {
 func (s *Scanner) Run(ctx context.Context) {
 	logger.Infof("netscan: sweeping %v every %d minute(s), ports %v, concurrency %d",
 		s.Networks(), s.cfg.IntervalMinutes, s.Ports(), s.cfg.Concurrency)
+	s.runCtx.Store(ctx)
 
-	s.ScanOnce(ctx)
+	s.sweep(ctx, TriggerStartup)
 
 	t := time.NewTicker(time.Duration(s.cfg.IntervalMinutes) * time.Minute)
 	defer t.Stop()
@@ -545,14 +557,56 @@ func (s *Scanner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.ScanOnce(ctx)
+			s.sweep(ctx, TriggerSchedule)
 		}
 	}
 }
 
+// What started a sweep, as Snapshot.Trigger reports it.
+const (
+	TriggerStartup  = "startup"
+	TriggerSchedule = "schedule"
+	TriggerManual   = "manual"
+)
+
 // ScanOnce performs a single sweep and publishes the result. Exported so the
-// daemon can trigger an out-of-band scan.
+// daemon can trigger an out-of-band scan. It returns at once, sweeping
+// nothing, while another sweep runs.
 func (s *Scanner) ScanOnce(ctx context.Context) {
+	s.sweep(ctx, TriggerManual)
+}
+
+// RunNow starts a sweep in the background, as if its interval had passed, and
+// reports whether it did: false while a sweep already runs. The proxy's
+// schedule is not moved.
+func (s *Scanner) RunNow() bool {
+	if s == nil || !s.busy.CompareAndSwap(false, true) {
+		return false
+	}
+	ctx, _ := s.runCtx.Load().(context.Context)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	go func() {
+		defer s.busy.Store(false)
+		s.scanOnce(ctx, TriggerManual)
+	}()
+	return true
+}
+
+// sweep runs one sweep unless another runs; a scheduled tick during a manual
+// sweep is skipped, the manual one standing in for it.
+func (s *Scanner) sweep(ctx context.Context, trigger string) {
+	if !s.busy.CompareAndSwap(false, true) {
+		logger.Infof("netscan: a sweep is already running; the %s sweep is skipped", trigger)
+		return
+	}
+	defer s.busy.Store(false)
+	s.scanOnce(ctx, trigger)
+}
+
+// scanOnce is one sweep, run by whoever holds busy.
+func (s *Scanner) scanOnce(ctx context.Context, trigger string) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(s.cfg.MaxScanDurationMinutes)*time.Minute)
 	defer cancel()
 
@@ -575,6 +629,7 @@ func (s *Scanner) ScanOnce(ctx context.Context) {
 	}
 
 	started := time.Now()
+	ports := s.Ports()
 	targets := s.targets()
 	s.progressDone.Store(0)
 	s.progressTotal.Store(int64(len(targets)))
@@ -592,12 +647,14 @@ func (s *Scanner) ScanOnce(ctx context.Context) {
 		LastScan:   started,
 		DurationMS: elapsed.Milliseconds(),
 		Hosts:      hosts,
+		Ports:      ports,
+		Trigger:    trigger,
 	}
 	s.mu.Unlock()
 	s.sweepFinished.Store(time.Now().UnixNano())
 
-	logger.Infof("netscan: swept %d target(s) across %d network(s) in %s, %d responded",
-		len(targets), len(networks), elapsed.Round(time.Millisecond), len(hosts))
+	logger.Infof("netscan: swept %d target(s) across %d network(s) in %s, %d responded (%s)",
+		len(targets), len(networks), elapsed.Round(time.Millisecond), len(hosts), trigger)
 }
 
 // Activity reports the running sweep, or Scanning false when none runs. A nil

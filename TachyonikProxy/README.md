@@ -816,6 +816,14 @@ While a sweep runs, MCP `activity/get` answers its networks, ports, start and
 progress (probes done out of all), so the platform can show it on the proxy in
 the dashboard's Tools chart.
 
+TachyonikCSM can also start a sweep at once ("Scan network now", MCP
+`netscan/run`); the schedule is not moved, and only one sweep runs at a time —
+a scheduled one that falls due meanwhile is skipped. When a sweep finishes,
+ToolManager asks for its result (MCP `netscan/get`) and TachyonikCSM keeps it as
+the proxy's last network scan: every address and port that answered, with its
+status, certificate, page title and `Server` header. The page bodies stay on
+the proxy, for the routines.
+
 ### The range is always private
 
 A sweep covers the proxy's **own** network, plus any **added** ones.
@@ -1083,6 +1091,8 @@ The MCP server speaks JSON-RPC 2.0 and supports the following methods. Unknown m
 | `config/get`                  | client → server    | Returns the proxy's current `tools`, `mcpServers`, and `allowRemoteConfig` flag |
 | `config/update`               | client → server    | Replaces `tools` / `mcpServers` if `allow_remote_config: true`; persists `config.yaml`. Tools below the security floor are left out and named in `rejectedTools` |
 | `activity/get`                | client → server    | What the proxy is doing on its own: `networkSweep` with `scanning`, `networks`, `ports`, `startedAt` and the probes `done` out of `total` while a sweep runs, and always `lastFinishedAt`, when the last sweep finished (ToolManager syncs the proxy's tools when it changes). ToolManager asks every 15 seconds, for the dashboard's Tools chart |
+| `netscan/run`                 | client → server    | Start a network sweep now: `status` `started`, or `alreadyRunning` while one runs. An error (-32000, "network sweep is disabled") on a proxy without a sweep |
+| `netscan/get`                 | client → server    | The last completed sweep without page bodies: `ready`, `network`, `networks`, `ports`, `trigger` (`startup`, `schedule`, `manual`), `startedAt`, `finishedAt`, `durationMs`, and `hosts` with `ip`, `network`, `port`, `url`, `finalUrl`, `status`, `title` (the page's `<title>`), `server` (the `Server` header), `tlsTrusted`, the certificate fields and `error`. `ready` false before the first sweep finished. Same error as `netscan/run` without a sweep |
 | `ping`                        | client → server    | Liveness check; returns `{}`                                    |
 
 Transports:

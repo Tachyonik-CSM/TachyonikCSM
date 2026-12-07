@@ -54,6 +54,7 @@ const (
 	codeInvalidRequest = -32600
 	codeMethodNotFound = -32601
 	codeInvalidParams  = -32602
+	codeServerError    = -32000
 )
 
 // okResp builds a successful JSON-RPC response.
@@ -286,6 +287,10 @@ func (s *Server) HandleRequest(raw []byte) *Response {
 		return s.handleConfigUpdate(req)
 	case "activity/get":
 		return s.handleActivityGet(req)
+	case "netscan/run":
+		return s.handleNetScanRun(req)
+	case "netscan/get":
+		return s.handleNetScanGet(req)
 	case "ping":
 		return okResp(req.ID, map[string]string{})
 	default:
@@ -568,6 +573,60 @@ func (s *Server) handleActivityGet(req Request) *Response {
 		res.NetworkSweep = a.Activity()
 	}
 	return okResp(req.ID, res)
+}
+
+// netScanRunner is the same arrangement for a sweep started from the
+// platform, and netScanReporter for the last sweep's result
+// (docs/plans/proxy-scan-results-and-orphaned-tools.md).
+type netScanRunner interface {
+	RunNow() bool
+}
+
+type netScanReporter interface {
+	Report() netscan.Report
+}
+
+// NetScanRunResult answers netscan/run.
+type NetScanRunResult struct {
+	Status string `json:"status"` // "started" or "alreadyRunning"
+}
+
+// errNetScanDisabled is what netscan/run and netscan/get answer on a proxy
+// without a network sweep.
+const errNetScanDisabled = "network sweep is disabled"
+
+// netScanEnabled reports whether there is a sweep to run or ask: a nil
+// interface, or one holding a nil *netscan.Scanner, is none.
+func (s *Server) netScanEnabled() bool {
+	if s.netScan == nil {
+		return false
+	}
+	if sc, ok := s.netScan.(*netscan.Scanner); ok && sc == nil {
+		return false
+	}
+	return true
+}
+
+// handleNetScanRun starts a sweep now, unless one runs.
+func (s *Server) handleNetScanRun(req Request) *Response {
+	r, ok := s.netScan.(netScanRunner)
+	if !ok || !s.netScanEnabled() {
+		return errResp(req.ID, codeServerError, errNetScanDisabled)
+	}
+	if r.RunNow() {
+		logger.Infof("netscan: sweep started on request of the platform")
+		return okResp(req.ID, NetScanRunResult{Status: "started"})
+	}
+	return okResp(req.ID, NetScanRunResult{Status: "alreadyRunning"})
+}
+
+// handleNetScanGet answers the last completed sweep, without page bodies.
+func (s *Server) handleNetScanGet(req Request) *Response {
+	r, ok := s.netScan.(netScanReporter)
+	if !ok || !s.netScanEnabled() {
+		return errResp(req.ID, codeServerError, errNetScanDisabled)
+	}
+	return okResp(req.ID, r.Report())
 }
 
 // netScanPending is the same arrangement for whether the sweep has completed a
