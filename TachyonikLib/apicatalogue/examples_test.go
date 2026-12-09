@@ -26,8 +26,9 @@ func TestReplaceExamplesKeepsTheRestOfTheDocument(t *testing.T) {
 	examples := map[string]Example{}
 	for _, sc := range Scenarios {
 		examples[sc] = Example{Summary: "live", Value: map[string]interface{}{
-			"automated": []string{"Firewall"}, "manual": []string{}, "missing": []string{},
-			"capabilities": []map[string]interface{}{{"name": "Firewall", "status": "automated", "tools": []string{"OPNsense"}}},
+			"managed": []string{"Firewall"}, "available": []string{}, "missing": []string{},
+			"automated": []string{"Firewall"}, "manual": []string{},
+			"capabilities": []map[string]interface{}{{"name": "Firewall", "status": "managed", "tools": []string{"OPNsense"}}},
 		}}
 	}
 	out, err := ReplaceExamples(data, "capabilities.get", examples)
@@ -46,9 +47,9 @@ func TestReplaceExamplesKeepsTheRestOfTheDocument(t *testing.T) {
 	}
 	for i, op := range after.Operations {
 		if op.ID == "capabilities.get" {
-			got := op.Examples["admin-empty"].(map[string]interface{})["automated"]
+			got := op.Examples["admin-empty"].(map[string]interface{})["managed"]
 			if !reflect.DeepEqual(got, []interface{}{"Firewall"}) {
-				t.Errorf("admin-empty automated = %v", got)
+				t.Errorf("admin-empty managed = %v", got)
 			}
 			continue
 		}
