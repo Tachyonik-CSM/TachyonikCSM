@@ -289,8 +289,13 @@ type ExecutionRequest struct {
 	// The action the run was started from, if any (Execute in its dialog).
 	ActionID    *int64 `json:"actionId,omitempty"`
 	ActionTitle string `json:"actionTitle,omitempty"`
-	Status      string `json:"status"`
+	// Origin is "chat" for a run the chat AI asked for, "" otherwise.
+	Origin string `json:"origin,omitempty"`
+	Status string `json:"status"`
 }
+
+// OriginChat is a request's origin when the chat AI asked for the run.
+const OriginChat = "chat"
 
 // ExecutionOutcome is a finished run as the WebUI shows it.
 type ExecutionOutcome struct {

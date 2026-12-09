@@ -151,7 +151,7 @@ func TestAnActionBeyondTheLimitIsLeftForTheUser(t *testing.T) {
 	trail := &audits{}
 	h := New(ai, exec, run.New(cfg, ai, trail), cfg)
 	// The one run of the hour is used up.
-	if ok, _ := h.limit.take(52, 4); !ok {
+	if ok, _ := h.limit.Take(52, 4); !ok {
 		t.Fatal("the first run was refused")
 	}
 

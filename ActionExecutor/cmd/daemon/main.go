@@ -38,6 +38,7 @@ import (
 	"tachyonik/actionexecutor/internal/executionrulewatcher"
 	"tachyonik/actionexecutor/internal/manualrun"
 	"tachyonik/actionexecutor/internal/run"
+	"tachyonik/actionexecutor/internal/runlimit"
 	"tachyonik/actionexecutor/internal/version"
 	"tachyonik/lib/aiclient"
 	"tachyonik/lib/aimwatcher"
@@ -292,6 +293,7 @@ func runDaemon(cfg *config.Config) {
 
 	manualRuns := manualrun.New(aiMgrClient, aiExec, runner)
 	manualRuns.SetGate(&gate)
+	manualRuns.SetChatLimit(runlimit.New(cfg.Execution.ChatRunLimitPerHour))
 
 	// A later load is followed by the run requests still waiting: a run
 	// needs its rule's routine, so they are picked up once it is loaded.

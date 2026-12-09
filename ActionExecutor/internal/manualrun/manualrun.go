@@ -26,6 +26,7 @@ import (
 	"tachyonik/actionexecutor/internal/jsruntime"
 	"tachyonik/actionexecutor/internal/run"
 	"tachyonik/actionexecutor/internal/runaudit"
+	"tachyonik/actionexecutor/internal/runlimit"
 	"tachyonik/lib/drain"
 	"tachyonik/lib/logger"
 )
@@ -61,7 +62,14 @@ type Handler struct {
 	runner   Runner
 	// gate lets a stop wait for a run in progress (SetGate); nil: none.
 	gate *drain.Gate
+	// chatLimit counts the runs the chat AI asked for (SetChatLimit); nil:
+	// no limit.
+	chatLimit *runlimit.Limiter
 }
+
+// SetChatLimit limits the runs the chat AI asks for per user and rule in an
+// hour (docs/plans/execution-rules-as-chat-tools.md, D6).
+func (h *Handler) SetChatLimit(l *runlimit.Limiter) { h.chatLimit = l }
 
 // SetGate makes every manual run a unit of the daemon's stop gate. A request
 // arriving after the stop is left pending — it is picked up at the next
@@ -143,6 +151,15 @@ func (h *Handler) run(req *aimanager.ExecutionRequest, running *atomic.Pointer[c
 	subject := runaudit.ManualSubject(rule.Title, rule.ID)
 	if req.ActionID != nil {
 		subject = runaudit.ManualActionSubject(req.ActionTitle, *req.ActionID, rule.Title, rule.ID)
+	}
+	if req.Origin == aimanager.OriginChat {
+		subject = runaudit.ChatSubject(rule.Title, rule.ID)
+		if ok, ran := h.chatLimit.Take(req.UserID, rule.ID); !ok {
+			why := fmt.Sprintf("the chat has run this rule %d times in the last hour, the limit "+
+				"(execution.chat_run_limit_per_hour); ask the user to run it in Automation", ran)
+			h.runner.RecordNotRun(req.UserID, subject, why)
+			return false, failure(why)
+		}
 	}
 	rt := h.rules.GetRuntime(req.ExecutionRuleID)
 	if rt == nil {

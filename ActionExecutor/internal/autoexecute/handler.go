@@ -18,7 +18,7 @@
 // whose rule's routine was held back — it predates the platform API, say — is
 // refused the same way a failed run is reported, and stays for the user. So
 // does one beyond the limit of automatic runs per user and rule in an hour
-// (limit.go), which keeps a run that does not resolve its action from looping.
+// (internal/runlimit), which keeps a run that does not resolve its action from looping.
 package autoexecute
 
 import (
@@ -31,6 +31,7 @@ import (
 	"tachyonik/actionexecutor/internal/config"
 	"tachyonik/actionexecutor/internal/run"
 	"tachyonik/actionexecutor/internal/runaudit"
+	"tachyonik/actionexecutor/internal/runlimit"
 	"tachyonik/actionexecutor/internal/servicecall"
 	"tachyonik/lib/drain"
 	"tachyonik/lib/logger"
@@ -49,7 +50,7 @@ type Handler struct {
 	// gate lets a stop wait for a run in progress (SetGate); nil: none.
 	gate *drain.Gate
 	// limit counts the automatic runs per user and rule over the last hour.
-	limit *runLimiter
+	limit *runlimit.Limiter
 }
 
 // SetGate makes every automatic run a unit of the daemon's stop gate: one
@@ -69,7 +70,7 @@ func New(
 		runner:      runner,
 		calls:       servicecall.New(),
 		cfg:         cfg,
-		limit:       newRunLimiter(cfg.Execution.AutoRunLimitPerHour),
+		limit:       runlimit.New(cfg.Execution.AutoRunLimitPerHour),
 	}
 }
 
@@ -135,7 +136,7 @@ func (h *Handler) OnActionCreated(action actionwatcher.Action) {
 
 	// At most so many automatic runs of this rule for this user an hour: one
 	// beyond is not started, and the action stays for the user.
-	if ok, ran := h.limit.take(action.UserID, executionRuleID); !ok {
+	if ok, ran := h.limit.Take(action.UserID, executionRuleID); !ok {
 		why := fmt.Sprintf("held back: it ran automatically %d times in the last hour for this user, "+
 			"the limit (execution.auto_run_limit_per_hour); the action is left to handle by hand", ran)
 		logger.Warnf("autoexecute: action %d not executed: execution rule %d %s", action.ID, executionRuleID, why)

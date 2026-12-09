@@ -169,6 +169,7 @@ What matters most:
 | `ai_manager.internal_service_key` | Also for AIManager's service-only routes: run requests, tool capabilities and tool rules |
 | `execution.timeout_seconds` | How long one run may take (default 280 s) — see [Time limit](#time-limit) |
 | `execution.auto_run_limit_per_hour` | Automatic runs per user and execution rule in an hour (default 3); only `ACTIONEXECUTOR_EXECUTION_AUTO_RUN_LIMIT_PER_HOUR=0` switches it off — see [Automatic Execution](#automatic-execution) |
+| `execution.chat_run_limit_per_hour` | Runs per user and execution rule the chat AI may ask for in an hour (default 6); only `ACTIONEXECUTOR_EXECUTION_CHAT_RUN_LIMIT_PER_HOUR=0` switches it off — see [Manual Runs](#manual-runs) |
 
 `config.yaml` holds secrets and is git-ignored; never commit it.
 
@@ -228,6 +229,16 @@ A user's *Execute* is a request, handed over by AIManager:
    user who asked (`EXECUTION_REQUEST_FINISHED`), and the WebUI's dialog can
    also read it back (`GET /api/execution-requests/{id}`). As for every run, the
    result is also the rule's last execution, and an audit entry is written.
+
+**Runs from the chat** (docs/plans/execution-rules-as-chat-tools.md). A
+request with `origin` "chat" is a run the chat AI asked for — a rule an
+administrator offered in the chat, started by ToolManager with the user's
+session or, for a rule that writes, by the WebUI once the user confirmed it.
+It runs like any manual run, with the audit subject "… run from the chat".
+Such runs are limited per user and rule to `execution.chat_run_limit_per_hour`
+in an hour (6 by default, counted in memory, `internal/runlimit`, as the
+automatic runs are); one beyond it is not run, and its answer tells the AI to
+leave it to the user in Automation. A user's own Execute is never limited.
 
 A request made while ActionExecutor is down waits: on every (re)connect it
 fetches the pending requests and runs them. One nobody picks up within 10

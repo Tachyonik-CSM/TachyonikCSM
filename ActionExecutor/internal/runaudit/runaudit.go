@@ -113,6 +113,11 @@ func ManualSubject(ruleTitle string, ruleID int64) string {
 	return fmt.Sprintf("Execution rule %q (id %d) run manually", ruleTitle, ruleID)
 }
 
+// ChatSubject names a run the chat AI asked for.
+func ChatSubject(ruleTitle string, ruleID int64) string {
+	return fmt.Sprintf("Execution rule %q (id %d) run from the chat", ruleTitle, ruleID)
+}
+
 // UnknownRuleSubject names a manual run of a rule that is not loaded, so only
 // its id is known.
 func UnknownRuleSubject(ruleID int64) string {
