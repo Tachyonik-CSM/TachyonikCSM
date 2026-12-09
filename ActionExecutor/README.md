@@ -233,7 +233,7 @@ A user's *Execute* is a request, handed over by AIManager:
 **Runs from the chat** (docs/plans/execution-rules-as-chat-tools.md). A
 request with `origin` "chat" is a run the chat AI asked for — a rule an
 administrator offered in the chat, started by ToolManager with the user's
-session or, for a rule that writes, by the WebUI once the user confirmed it.
+session.
 It runs like any manual run, with the audit subject "… run from the chat".
 Such runs are limited per user and rule to `execution.chat_run_limit_per_hour`
 in an hour (6 by default, counted in memory, `internal/runlimit`, as the
