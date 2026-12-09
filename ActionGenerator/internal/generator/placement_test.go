@@ -32,6 +32,9 @@ type fakeAction struct {
 	Priority int     `json:"priority"`
 	RuleID   *int64  `json:"actionRuleId"`
 	Cleared  *string `json:"clearedAt"`
+	// An automatic run's marks (AG-EVAL-30).
+	Handled    *string `json:"autoHandledAt"`
+	Unresolved *string `json:"autoUnresolvedAt"`
 }
 
 type fakeActionManager struct {
@@ -138,6 +141,18 @@ func (f *fakeActionManager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.actions = keep
 		json.NewEncoder(w).Encode(map[string]any{"deleted": n, "deletedIds": []int64{}})
+	case strings.HasSuffix(r.URL.Path, "/reopen-unresolved"):
+		var id int64
+		fmt.Sscanf(r.URL.Path, "/api/internal/actions/%d/reopen-unresolved", &id)
+		for _, a := range f.actions {
+			if a.ID == id && a.Status == "Done" && a.Handled != nil && a.Unresolved == nil {
+				now := "2026-11-18T12:30:00Z"
+				a.Status, a.Unresolved = "New", &now
+				json.NewEncoder(w).Encode(a)
+				return
+			}
+		}
+		http.Error(w, "conflict", http.StatusConflict)
 	case r.URL.Path == "/api/internal/actions/clear-done-by-rule":
 		user, rule := num("userId"), num("actionRuleId")
 		n := 0

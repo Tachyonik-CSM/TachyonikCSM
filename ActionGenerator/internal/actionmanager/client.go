@@ -48,6 +48,18 @@ type Action struct {
 	// ClearedAt is set on a Done action once its rule evaluated to no action
 	// for the owner: it no longer holds the rule back (AG-EVAL-26).
 	ClearedAt *string `json:"clearedAt"`
+	// AutoHandledAt is set on an action ActionExecutor ran automatically and
+	// marked Done; AutoUnresolvedAt once it was reopened because the run did
+	// not resolve it (AG-EVAL-30).
+	AutoHandledAt    *string `json:"autoHandledAt"`
+	AutoUnresolvedAt *string `json:"autoUnresolvedAt"`
+}
+
+// AwaitingResolution reports whether the action is Done after an automatic
+// run, and neither reopened nor cleared since: whether the run resolved its
+// situation is still to be seen (AG-EVAL-30).
+func (a Action) AwaitingResolution() bool {
+	return a.Status == StatusDone && a.AutoHandledAt != nil && a.AutoUnresolvedAt == nil && a.ClearedAt == nil
 }
 
 // Open statuses: the action is still the owner's to deal with. Done is the
@@ -107,6 +119,13 @@ func (c *Client) RefreshAction(actionID int64, req CreateActionRequest) (bool, e
 	return result.Changed, nil
 }
 
+// ReopenUnresolved reopens an action an automatic run handled as New: its
+// rule still matched a while after the run, so the run did not resolve it
+// and it is the user's to handle (AG-EVAL-30).
+func (c *Client) ReopenUnresolved(actionID int64) error {
+	return c.rc.JSON("POST", fmt.Sprintf("/api/internal/actions/%d/reopen-unresolved", actionID), nil, nil, http.StatusOK)
+}
+
 // ClearDoneActionsByRule marks a rule's Done actions of an owner (0: every
 // owner, a shared workspace) as cleared: the rule evaluated to no action, so
 // their situation has ended and the next match raises a new action
@@ -158,6 +177,9 @@ type RuleActions struct {
 	// DoneUncleared is whether a Done action of the rule has not been
 	// cleared: it holds the rule back.
 	DoneUncleared bool
+	// AutoHandled is the newest Done action an automatic run handled whose
+	// resolution is still to be seen (Action.AwaitingResolution), or nil.
+	AutoHandled *Action
 }
 
 // GetRuleActions returns the owner's actions of a rule. The title plays no
@@ -177,6 +199,10 @@ func (c *Client) GetRuleActions(userID int64, actionRuleID int64) (RuleActions, 
 			ra.Open = append(ra.Open, a)
 		case a.Status == StatusDone && a.ClearedAt == nil:
 			ra.DoneUncleared = true
+			if a.AwaitingResolution() && (ra.AutoHandled == nil || a.ID > ra.AutoHandled.ID) {
+				handled := a
+				ra.AutoHandled = &handled
+			}
 		}
 	}
 	// Newest first: ids grow with creation.

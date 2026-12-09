@@ -177,6 +177,7 @@ func runDaemon(cfg *config.Config) {
 
 	// Initialize generator
 	gen := generator.New(systemMgrClient, actionMgrClient)
+	gen.SetAutoUnresolvedGrace(time.Duration(cfg.Evaluation.AutoUnresolvedGraceMinutes) * time.Minute)
 	logger.Info("Generator initialized")
 
 	// Create AIActionGenerator — always created for rule loading and evaluation.
@@ -351,6 +352,11 @@ func runDaemon(cfg *config.Config) {
 			logger.Infof("Evaluation request %s: created %d actions", r, created)
 		})
 		stopWatching = append(stopWatching, func() error { requests.Stop(); return nil })
+		// The timed re-evaluation of a rule whose action an automatic run
+		// handled (AG-EVAL-30) waits its turn with the requests.
+		gen.SetRecheck(func(ruleID, owner int64) {
+			requests.Add(generator.Request{RuleID: ruleID, UserID: owner})
+		})
 		arw.SetEvaluationRequestedHandler(func(event actionrulewatcher.EvaluationRequestEvent) {
 			requests.Add(generator.Request{RuleID: event.RuleID, UserID: event.UserID, Force: event.Force})
 		})

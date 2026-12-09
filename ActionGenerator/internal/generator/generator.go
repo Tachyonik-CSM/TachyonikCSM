@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 
 	"tachyonik/actiongenerator/internal/actionmanager"
 	"tachyonik/actiongenerator/internal/jsruntime"
@@ -51,6 +52,13 @@ type Generator struct {
 	catalogue *apiholder.Holder
 	// gate lets a stop wait for the unit being evaluated (shutdown.go).
 	gate drain.Gate
+	// The re-evaluations an automatic run's outcome waits for
+	// (unresolved.go, AG-EVAL-30): the grace, how a re-evaluation is asked
+	// for, the timers, and the clock (tests set it).
+	grace      time.Duration
+	recheckAsk func(ruleID, owner int64)
+	rechecks   rechecks
+	now        func() time.Time
 }
 
 // SetCatalogue gives the generator the API bridge for bridge routines.

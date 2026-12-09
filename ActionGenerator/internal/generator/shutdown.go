@@ -27,8 +27,12 @@ var ErrStopping = errors.New("ActionGenerator is stopping; nothing is evaluated 
 func (g *Generator) stopping() bool { return g.gate.Stopping() }
 
 // Stop closes the gate: no evaluation starts any more, and a running pass
-// stops after the rule and user it is evaluating.
-func (g *Generator) Stop() { g.gate.Stop() }
+// stops after the rule and user it is evaluating. The timed re-evaluations
+// (unresolved.go) are cancelled; the pass at the next start sets them again.
+func (g *Generator) Stop() {
+	g.stopRechecks()
+	g.gate.Stop()
+}
 
 // Wait waits up to timeout for the running evaluations to finish. It returns
 // "" when they did, or the units still running when the time ran out.

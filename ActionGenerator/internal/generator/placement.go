@@ -7,7 +7,9 @@
 // A rule's action is identified by its rule and its owner, not by its title
 // (AG-EVAL-09). A rule that matches updates its open action — the title may
 // carry a number that changed — or raises one when there is none, unless a
-// Done action whose situation has not ended holds it back (AG-EVAL-26). A rule
+// Done action whose situation has not ended holds it back (AG-EVAL-26) — one
+// an automatic run handled is reopened if the rule still matches once its
+// grace has passed (AG-EVAL-30, unresolved.go). A rule
 // that evaluates to no action withdraws its New actions and marks its Done
 // ones cleared, so the next match raises a new action. Several open actions of
 // one rule, left by data from before ActionManager refused them, are
@@ -68,6 +70,10 @@ func (g *Generator) placeAction(owner, ruleID int64, req actionmanager.CreateAct
 		return false, nil
 	}
 
+	if existing.AutoHandled != nil && !force {
+		g.placeAutoHandled(owner, ruleID, *existing.AutoHandled, req)
+		return false, nil
+	}
 	if existing.DoneUncleared && !force {
 		logger.Debugf("Rule %d matches for user %d, but its Done action has not been cleared; nothing raised", ruleID, owner)
 		return false, nil
@@ -81,6 +87,11 @@ func (g *Generator) placeAction(owner, ruleID int64, req actionmanager.CreateAct
 		return false, fmt.Errorf("failed to create the action of rule %d for user %d: %w", ruleID, owner, err)
 	}
 	logger.Infof("Created action %d %q of rule %d for user %d", action.ID, req.Title, ruleID, owner)
+	// ActionExecutor may run it automatically; whether that resolved it is
+	// seen by evaluating the rule again once the grace has passed
+	// (AG-EVAL-30). For an action no run handles, that evaluation only finds
+	// it up to date.
+	g.scheduleRecheck(ruleID, owner, g.clock().Add(g.autoUnresolvedGrace()))
 	return true, nil
 }
 

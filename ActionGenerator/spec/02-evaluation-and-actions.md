@@ -185,6 +185,26 @@ did. Once the situation has ended and comes back, it is a new occurrence and
 deserves new advice. A forced request is the user asking for the action
 (decided 2026-11-18).*
 
+**AG-EVAL-30** An action ActionExecutor ran automatically and marked `Done` as
+handled automatically holds its rule back as AG-EVAL-26 says. If the rule
+still matches for the owner once the grace
+(`evaluation.auto_unresolved_grace_minutes`, 15 by default) has passed since
+the run, ActionGenerator MUST reopen that action as `New`, marked as not
+resolved by the run, and update it as AG-EVAL-09 says; it MUST NOT create a
+new action for it. Since there is no periodic evaluation (AG-EVAL-01),
+ActionGenerator MUST evaluate a rule again for its owner one grace after it
+created an action, and at the end of the grace when an evaluation finds an
+automatically handled action whose grace has not passed; the evaluation at
+startup sets these again after a restart. On-demand rules (AG-EVAL-14) are
+not evaluated again this way. A forced request (AG-EVAL-13) creates the
+action as AG-EVAL-26 says.
+*Reason: an automatic run that succeeds without resolving its situation used
+to have its action deleted, so the rule raised it again and the run repeated
+for as long as the data kept changing. Held back, the run happens once per
+occurrence; reopened, the user sees what the automation could not fix. A
+reopened action is not run again, as ActionExecutor runs only created
+actions (docs/plans/automation-loop-limit.md, decided 2026-12-09).*
+
 **AG-EVAL-27** When an owner has several open actions of one rule — left by
 data from before ActionManager refused them — the newest MUST be the one
 updated, and the other `New` ones MUST be withdrawn. Those in `Acknowledged`

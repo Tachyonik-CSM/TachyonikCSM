@@ -64,6 +64,18 @@ picking an option of type `Action` — raises it regardless. Older copies of one
 rule's open action, from before ActionManager refused them, are consolidated to
 the newest (AG-EVAL-27).
 
+**An automatic run that did not resolve its action comes back to the user**
+(spec AG-EVAL-30). ActionExecutor marks an action it ran automatically `Done`
+as handled automatically (`autoHandledAt`); the user does not see it, and like
+any `Done` action it holds the rule back, so the run happens once per
+occurrence rather than again with every data change. If the rule still matches
+once `evaluation.auto_unresolved_grace_minutes` (15 by default) has passed since
+the run, the action is reopened as `New` (`autoUnresolvedAt`) and is the user's
+to handle; it is not run again. As evaluations are event-driven, a rule is
+evaluated again for its owner one grace after it created an action, and at the
+end of the grace when an evaluation finds a handled action still waiting; the
+startup pass sets these again after a restart.
+
 **The most important rules come first** (spec AG-EVAL-28). For each user, a
 pass evaluates the rules from the highest action priority to the lowest,
 rules of equal priority by ascending id. ActionManager refuses new actions
@@ -229,6 +241,9 @@ ai:
 heartbeat:
   interval_seconds: 10
 
+evaluation:
+  auto_unresolved_grace_minutes: 15  # reopen an automatically handled action still matching after this
+
 log:
   file_path: /home/tachyon/log/tachyonik-actiongenerator.log
   to_console: false             # state both booleans explicitly — see below
@@ -268,6 +283,7 @@ Environment variables override configuration file values:
 | `ACTIONGENERATOR_AI_TIMEOUT_SECONDS` | HTTP timeout for AI code-generation requests, in whole seconds above 0 | `300` |
 | `ACTIONGENERATOR_JS_EXEC_TIMEOUT_SECONDS` | Budget for a single JS execution — loading a routine, one `check()`, one `createAction()`. Routine code is AI-generated and goja cannot be preempted, so without this a rule that never terminates hangs its goroutine for the life of the process. Whole seconds; `0` disables the guard | `5` |
 | `ACTIONGENERATOR_HEARTBEAT_INTERVAL_SECONDS` | Liveness heartbeat interval to SystemManager, in whole seconds above 0 | `10` |
+| `ACTIONGENERATOR_EVALUATION_AUTO_UNRESOLVED_GRACE_MINUTES` | Minutes after an automatic run its rule may still match before the action is reopened for the user (AG-EVAL-30), at least 1 | `15` |
 | `ACTIONGENERATOR_LOG_FILE` | Log file path | `./actiongenerator.log` |
 | `ACTIONGENERATOR_LOG_TO_CONSOLE` | Log to console (`true`, `false`, `1` or `0`, any case) | `true` |
 | `ACTIONGENERATOR_LOG_TO_FILE` | Log to file (`true`, `false`, `1` or `0`, any case) | `true` |
@@ -547,8 +563,8 @@ and compiled into the rule's routine along with everything else:
   // optional; an option with no entry here always applies
   options: {
     "5": function(api) { var c = api.capabilities.get();
-                         return c.automated.indexOf("Host detection") === -1 &&
-                                c.manual.indexOf("Host detection") === -1; }
+                         return c.managed.indexOf("Host detection") === -1 &&
+                                c.available.indexOf("Host detection") === -1; }
   }
 }
 ```

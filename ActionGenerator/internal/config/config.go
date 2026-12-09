@@ -35,6 +35,7 @@ type Config struct {
 	ToolManager ServiceConfig
 	AI          AIConfig
 	Heartbeat   HeartbeatConfig
+	Evaluation  EvaluationConfig
 	Log         LogConfig
 }
 
@@ -50,6 +51,14 @@ type ServiceConfig struct {
 // HeartbeatConfig controls the liveness signal sent to SystemManager.
 type HeartbeatConfig struct {
 	IntervalSeconds int
+}
+
+// EvaluationConfig tunes how rules' actions are put in place.
+type EvaluationConfig struct {
+	// AutoUnresolvedGraceMinutes is how long after an automatic run handled
+	// an action its rule may still match before the run counts as not having
+	// resolved it: the action is then reopened for the user (AG-EVAL-30).
+	AutoUnresolvedGraceMinutes int
 }
 
 type AIConfig struct {
@@ -93,6 +102,9 @@ type FileConfig struct {
 	Heartbeat struct {
 		IntervalSeconds int `yaml:"interval_seconds"`
 	} `yaml:"heartbeat"`
+	Evaluation struct {
+		AutoUnresolvedGraceMinutes int `yaml:"auto_unresolved_grace_minutes"`
+	} `yaml:"evaluation"`
 	Log struct {
 		FilePath  string `yaml:"file_path"`
 		ToConsole bool   `yaml:"to_console"`
@@ -125,6 +137,9 @@ func Load() (*Config, error) {
 		},
 		Heartbeat: HeartbeatConfig{
 			IntervalSeconds: 10,
+		},
+		Evaluation: EvaluationConfig{
+			AutoUnresolvedGraceMinutes: 15,
 		},
 		Log: LogConfig{
 			FilePath:  "./actiongenerator.log",
@@ -192,6 +207,7 @@ func applyFileConfig(cfg *Config, fileCfg *FileConfig, r *settings.Reader) {
 	r.FileInt("ai.timeout_seconds", fileCfg.AI.TimeoutSeconds, &cfg.AI.TimeoutSeconds, settings.Min(1))
 	r.FileInt("ai.js_exec_timeout_seconds", fileCfg.AI.JSExecTimeoutSeconds, &cfg.AI.JSExecTimeoutSeconds, settings.Min(1))
 	r.FileInt("heartbeat.interval_seconds", fileCfg.Heartbeat.IntervalSeconds, &cfg.Heartbeat.IntervalSeconds, settings.Min(1))
+	r.FileInt("evaluation.auto_unresolved_grace_minutes", fileCfg.Evaluation.AutoUnresolvedGraceMinutes, &cfg.Evaluation.AutoUnresolvedGraceMinutes, settings.Min(1))
 	if fileCfg.Log.FilePath != "" {
 		cfg.Log.FilePath = fileCfg.Log.FilePath
 	}
@@ -231,6 +247,7 @@ func applyEnvOverrides(cfg *Config, r *settings.Reader) {
 	// 0 is a value here: the JS budget switched off (AG-OPS-03).
 	r.Int("ACTIONGENERATOR_JS_EXEC_TIMEOUT_SECONDS", &cfg.AI.JSExecTimeoutSeconds, settings.Min(1), settings.ZeroMeansOff())
 	r.Int("ACTIONGENERATOR_HEARTBEAT_INTERVAL_SECONDS", &cfg.Heartbeat.IntervalSeconds, settings.Min(1))
+	r.Int("ACTIONGENERATOR_EVALUATION_AUTO_UNRESOLVED_GRACE_MINUTES", &cfg.Evaluation.AutoUnresolvedGraceMinutes, settings.Min(1))
 	if logPath := os.Getenv("ACTIONGENERATOR_LOG_FILE"); logPath != "" {
 		cfg.Log.FilePath = logPath
 	}

@@ -52,6 +52,7 @@ type (
 var calls = []apicontract.Call{
 	{Method: "POST", Path: "/api/internal/actions/{id}/refresh", Request: refreshRequest{}, Answer: changedAnswer{}},
 	{Method: "POST", Path: "/api/internal/actions/clear-done-by-rule", Request: clearDoneRequest{}, Answer: clearDoneAnswer{}},
+	{Method: "POST", Path: "/api/internal/actions/{id}/reopen-unresolved"},
 	{Method: "GET", Path: "/api/actions", Query: []string{"userId"}, Answer: actionsAnswer{}},
 	{Method: "POST", Path: "/api/actions", Request: CreateActionRequest{}, Answer: Action{}},
 	{Method: "POST", Path: "/api/internal/actions/delete-by-rule", Request: deleteByRuleRequest{}, Answer: deleteResponse{}},
