@@ -3,13 +3,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // Tests the automatic run's own two requests — reading the user's automation
-// setting and deleting the handled action. They must carry the service key
+// setting and marking the handled action. They must carry the service key
 // and the action's owner.
 
 package autoexecute
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -57,19 +56,13 @@ func TestTheAutomationSettingIsReadAsTheUser(t *testing.T) {
 	}
 }
 
-func TestTheHandledActionIsDeletedAsTheUser(t *testing.T) {
+func TestTheHandledActionIsMarkedNotDeleted(t *testing.T) {
 	h, seen := handlerAgainst(t, `{}`)
-	if err := h.deleteAction(42, 52); err != nil {
-		t.Fatalf("deleteAction: %v", err)
+	if err := h.markHandled(42, 52); err != nil {
+		t.Fatalf("markHandled: %v", err)
 	}
 	r := (*seen)[0]
-	if r.method != http.MethodDelete || r.path != "/api/actions" || r.key != "am-key" || r.userID != "52" {
-		t.Errorf("request %+v, want DELETE /api/actions with the ActionManager key as user 52", r)
-	}
-	var body struct {
-		IDs []int64 `json:"ids"`
-	}
-	if err := json.Unmarshal([]byte(r.body), &body); err != nil || len(body.IDs) != 1 || body.IDs[0] != 42 {
-		t.Errorf("body %q, want {\"ids\":[42]}", r.body)
+	if r.method != http.MethodPost || r.path != "/api/internal/actions/42/handled-automatically" || r.key != "am-key" || r.userID != "52" {
+		t.Errorf("request %+v, want POST /api/internal/actions/42/handled-automatically with the ActionManager key as user 52", r)
 	}
 }

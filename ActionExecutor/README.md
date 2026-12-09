@@ -38,7 +38,7 @@ A routine runs in one of two ways:
    through AIManager (see [Manual Runs](#manual-runs)).
 2. **Automatically** — a new action is created whose only option runs an
    execution rule the user has set to *Automatic*. ActionExecutor runs it at
-   once and deletes the action (see [Automatic Execution](#automatic-execution)).
+   once and marks the action handled (see [Automatic Execution](#automatic-execution)).
 
 Either way the result (`status`, `message`, `changes`) is reported back to
 AIManager, where the WebUI shows it as the rule's last execution, and an entry
@@ -263,10 +263,19 @@ action:
 3. The user has set the execution rule that option names to *Automatic*
    (Automation section; stored in SystemManager).
 
-The routine then runs with the service key on the user's behalf, and the action
-is deleted when the run succeeds, so the user never sees a task they had chosen
-to have handled for them. When it fails, or the rule's routine was held back,
-the action stays for the user to handle.
+The routine then runs with the service key on the user's behalf. When the run
+succeeds, ActionManager marks the action `Done` as handled automatically
+(`POST /api/internal/actions/{id}/handled-automatically`), so the user never
+sees a task they had chosen to have handled for them. It is kept rather than
+deleted: like any `Done` action it keeps its action rule from raising the
+action again while the situation lasts. Once the rule no longer matches, the
+action is removed, and the next occurrence raises a new action, which runs
+automatically again. If the rule still matches a while after the run
+(ActionGenerator's `evaluation.auto_unresolved_grace_minutes`, 15 by default),
+the run did not resolve the situation: ActionGenerator reopens the action as
+`New` with a note, and it is the user's to handle; a reopened action is not
+run automatically, since only a created one is. When the run fails, or the
+rule's routine was held back, the action stays for the user to handle.
 
 **At most 3 automatic runs per user and execution rule in an hour**
 (`execution.auto_run_limit_per_hour`). A run that succeeds without resolving
@@ -409,7 +418,7 @@ Each run writes one entry to the user's audit trail in SystemManager (module
 | `internal/codegen` | The generation request to the AI and its checks |
 | `internal/jsruntime` | Runs a routine in goja, under its time limit |
 | `internal/run` | One run of a routine for one user: the platform API bridge as `api`, time limit, result to AIManager, audit entry — the same for manual and automatic runs |
-| `internal/servicecall` | An automatic run's own two requests (automation setting, deleting the action), with the service key on the user's behalf |
+| `internal/servicecall` | An automatic run's own two requests (automation setting, marking the action handled), with the service key on the user's behalf |
 | `internal/manualrun` | Users' run requests from AIManager: claim, run, report |
 | `internal/autoexecute` | Automatic execution of new actions, and the limit of automatic runs per user, rule and hour |
 | `internal/actionwatcher` | Watches ActionManager for new actions (on `tachyonik/lib/wswatcher`) |

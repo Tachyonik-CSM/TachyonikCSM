@@ -5,7 +5,7 @@
 // Tests that an action qualifying for automatic execution whose rule's routine
 // predates the platform API is refused visibly: the rule's last execution is
 // reported as failed with the reason, the run is audited as failed, and the
-// action is not deleted, so the user still has it. And that one beyond the
+// action is not marked handled, so the user still has it. And that one beyond the
 // hourly limit of automatic runs is not run at all and stays for the user.
 
 package autoexecute
@@ -63,7 +63,7 @@ func TestAnActionWhoseRoutinePredatesTheAPIIsRefused(t *testing.T) {
 			reported = string(b)
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{}`))
-		case r.URL.Path == "/api/actions":
+		case strings.HasPrefix(r.URL.Path, "/api/internal/actions/") || r.URL.Path == "/api/actions":
 			mu.Lock()
 			deleted = r.Method
 			mu.Unlock()
@@ -94,7 +94,7 @@ func TestAnActionWhoseRoutinePredatesTheAPIIsRefused(t *testing.T) {
 		t.Errorf("reported %s, want the failure with %q", reported, want)
 	}
 	if deleted != "" {
-		t.Error("the action was deleted although nothing ran")
+		t.Error("the action was marked handled although nothing ran")
 	}
 	trail.mu.Lock()
 	defer trail.mu.Unlock()
@@ -104,7 +104,7 @@ func TestAnActionWhoseRoutinePredatesTheAPIIsRefused(t *testing.T) {
 }
 
 // An action beyond the hourly limit of automatic runs is not run: nothing is
-// reported as the rule's last execution, the action is not deleted, and the
+// reported as the rule's last execution, the action is not marked handled, and the
 // audit trail says why.
 func TestAnActionBeyondTheLimitIsLeftForTheUser(t *testing.T) {
 	var mu sync.Mutex
@@ -129,7 +129,7 @@ func TestAnActionBeyondTheLimitIsLeftForTheUser(t *testing.T) {
 			reported = true
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{}`))
-		case r.URL.Path == "/api/actions":
+		case strings.HasPrefix(r.URL.Path, "/api/internal/actions/") || r.URL.Path == "/api/actions":
 			mu.Lock()
 			deleted = true
 			mu.Unlock()
@@ -161,7 +161,7 @@ func TestAnActionBeyondTheLimitIsLeftForTheUser(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if reported || deleted {
-		t.Errorf("reported %v, deleted %v; want neither for a run held back", reported, deleted)
+		t.Errorf("reported %v, marked %v; want neither for a run held back", reported, deleted)
 	}
 	trail.mu.Lock()
 	defer trail.mu.Unlock()

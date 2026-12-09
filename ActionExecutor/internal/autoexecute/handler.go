@@ -9,8 +9,12 @@
 // qualifies: its action rule has exactly one option, of type Execution, and the
 // user has set that execution rule to Automatic. If so it hands the run to
 // package run — which reports the outcome to AIManager and audits it either
-// way — and deletes the action when the run succeeded, so the user never sees a
-// task they had already chosen to have handled for them. A qualifying action
+// way — and, when the run succeeded, has ActionManager mark the action Done as
+// handled automatically, so the user never sees a task they had already chosen
+// to have handled for them. It is marked rather than deleted so that it holds
+// its rule back while the situation lasts (AG-EVAL-26): a run that did not
+// resolve it is not raised and run again, but reopened for the user by
+// ActionGenerator (AG-EVAL-30). A qualifying action
 // whose rule's routine was held back — it predates the platform API, say — is
 // refused the same way a failed run is reported, and stays for the user. So
 // does one beyond the limit of automatic runs per user and rule in an hour
@@ -169,14 +173,13 @@ func (h *Handler) OnActionCreated(action actionwatcher.Action) {
 		return
 	}
 
-	// Delete the action via ActionManager API
-	if err := h.deleteAction(action.ID, action.UserID); err != nil {
-		logger.Errorf("autoexecute: failed to delete action %d after execution: %v",
+	if err := h.markHandled(action.ID, action.UserID); err != nil {
+		logger.Errorf("autoexecute: failed to mark action %d handled after execution: %v",
 			action.ID, err)
 		return
 	}
 
-	logger.Infof("autoexecute: successfully auto-executed rule %d and deleted action %d",
+	logger.Infof("autoexecute: successfully auto-executed rule %d and marked action %d handled",
 		executionRuleID, action.ID)
 }
 
@@ -210,9 +213,12 @@ func (h *Handler) checkAutomationStatus(userID, executionRuleID int64) (bool, er
 	return false, nil
 }
 
-// deleteAction calls ActionManager's DELETE /api/actions endpoint.
-func (h *Handler) deleteAction(actionID, userID int64) error {
-	return h.calls.Call("DELETE", h.cfg.ActionManager.URL, "/api/actions",
-		h.cfg.ActionManager.InternalServiceKey, userID,
-		map[string]interface{}{"ids": []int64{actionID}}, nil)
+// markHandled has ActionManager mark the action Done as handled by an
+// automatic run (POST /api/internal/actions/{id}/handled-automatically). The
+// action is kept, not deleted: it holds its rule back while the situation
+// lasts, and its user is not shown it.
+func (h *Handler) markHandled(actionID, userID int64) error {
+	return h.calls.Call("POST", h.cfg.ActionManager.URL,
+		fmt.Sprintf("/api/internal/actions/%d/handled-automatically", actionID),
+		h.cfg.ActionManager.InternalServiceKey, userID, nil, nil)
 }

@@ -14,14 +14,8 @@ import (
 	"tachyonik/lib/apicontract"
 )
 
-// deleteActionsRequest is the body deleteAction sends, named so the check
-// can walk it.
-type deleteActionsRequest struct {
-	IDs []int64 `json:"ids"`
-}
-
 var actionManagerCalls = []apicontract.Call{
-	{Method: "DELETE", Path: "/api/actions", Request: deleteActionsRequest{}},
+	{Method: "POST", Path: "/api/internal/actions/%d/handled-automatically"},
 }
 
 func TestTheActionManagerCallsMatchItsDocument(t *testing.T) {
