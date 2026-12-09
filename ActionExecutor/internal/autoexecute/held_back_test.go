@@ -5,7 +5,8 @@
 // Tests that an action qualifying for automatic execution whose rule's routine
 // predates the platform API is refused visibly: the rule's last execution is
 // reported as failed with the reason, the run is audited as failed, and the
-// action is not deleted, so the user still has it.
+// action is not deleted, so the user still has it. And that one beyond the
+// hourly limit of automatic runs is not run at all and stays for the user.
 
 package autoexecute
 
@@ -98,6 +99,74 @@ func TestAnActionWhoseRoutinePredatesTheAPIIsRefused(t *testing.T) {
 	trail.mu.Lock()
 	defer trail.mu.Unlock()
 	if len(trail.text) != 1 || !strings.HasPrefix(trail.text[0], "Warning: ") || !strings.Contains(trail.text[0], "routine 240 predates the platform API") {
+		t.Errorf("audited %v", trail.text)
+	}
+}
+
+// An action beyond the hourly limit of automatic runs is not run: nothing is
+// reported as the rule's last execution, the action is not deleted, and the
+// audit trail says why.
+func TestAnActionBeyondTheLimitIsLeftForTheUser(t *testing.T) {
+	var mu sync.Mutex
+	var reported, deleted bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/internal/execution-rules":
+			routineID := int64(241)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"executionRules": []aimanager.ExecutionRule{
+				{ID: 4, Title: "retrieve", ActiveRoutine: &routineID},
+			}})
+		case r.URL.Path == "/api/internal/routines/241":
+			code := "var routineContract = 2;\nvar executors = [{ name: \"x\", ruleId: 4, run: function (api) { return { status: \"success\" }; } }];"
+			_ = json.NewEncoder(w).Encode(aimanager.Routine{ID: 241, Status: "passed", Code: code, SHA256: aicode.Checksum(code)})
+		case r.URL.Path == "/api/internal/action-options":
+			_, _ = w.Write([]byte(`{"actionOptions":[{"id":1,"actionRuleId":8,"type":"Execution","typeContext":"4"}]}`))
+		case r.URL.Path == "/api/user-execution-rule-settings":
+			_, _ = w.Write([]byte(`{"settings":[{"executionRuleId":4,"status":"automatic"}]}`))
+		case strings.HasSuffix(r.URL.Path, "/last-execution"):
+			mu.Lock()
+			reported = true
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+		case r.URL.Path == "/api/actions":
+			mu.Lock()
+			deleted = true
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := &config.Config{}
+	cfg.SystemManager.URL, cfg.ActionManager.URL = srv.URL, srv.URL
+	cfg.Execution.AutoRunLimitPerHour = 1
+	ai := aimanager.NewClient(srv.URL, "k")
+	exec := aiexecutor.New(ai, nil, cfg)
+	if err := exec.LoadRules(); err != nil {
+		t.Fatal(err)
+	}
+	trail := &audits{}
+	h := New(ai, exec, run.New(cfg, ai, trail), cfg)
+	// The one run of the hour is used up.
+	if ok, _ := h.limit.take(52, 4); !ok {
+		t.Fatal("the first run was refused")
+	}
+
+	ruleID := int64(8)
+	h.OnActionCreated(actionwatcher.Action{ID: 813, UserID: 52, Title: "Retrieve", ActionRuleID: &ruleID})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if reported || deleted {
+		t.Errorf("reported %v, deleted %v; want neither for a run held back", reported, deleted)
+	}
+	trail.mu.Lock()
+	defer trail.mu.Unlock()
+	if len(trail.text) != 1 || !strings.HasPrefix(trail.text[0], "Warning: ") ||
+		!strings.Contains(trail.text[0], "ran automatically 1 times in the last hour") {
 		t.Errorf("audited %v", trail.text)
 	}
 }

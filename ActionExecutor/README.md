@@ -154,7 +154,7 @@ A number, true/false or log-level value ActionExecutor cannot use stops it at
 startup with exit code 1, whether it comes from an environment variable or from
 the file, and the error lists every such setting with what it takes. The AI
 timeout, the run time limit and the heartbeat interval take a whole number of
-seconds above 0; `ACTIONEXECUTOR_LOG_TO_CONSOLE` and `ACTIONEXECUTOR_LOG_TO_FILE`
+seconds above 0, the limit of automatic runs a whole number above 0; `ACTIONEXECUTOR_LOG_TO_CONSOLE` and `ACTIONEXECUTOR_LOG_TO_FILE`
 take `true`, `false`, `1` or `0`, in any case; the log level takes DEBUG, INFO,
 WARN or ERROR, in any case. An empty variable counts as unset; in the file a
 `0` counts as an absent key. Before 2026-11-18 such values were dropped without
@@ -168,6 +168,7 @@ What matters most:
 | `<service>.internal_service_key` | One per backend; each must match that service's key |
 | `ai_manager.internal_service_key` | Also for AIManager's service-only routes: run requests, tool capabilities and tool rules |
 | `execution.timeout_seconds` | How long one run may take (default 280 s) — see [Time limit](#time-limit) |
+| `execution.auto_run_limit_per_hour` | Automatic runs per user and execution rule in an hour (default 3); only `ACTIONEXECUTOR_EXECUTION_AUTO_RUN_LIMIT_PER_HOUR=0` switches it off — see [Automatic Execution](#automatic-execution) |
 
 `config.yaml` holds secrets and is git-ignored; never commit it.
 
@@ -266,6 +267,17 @@ The routine then runs with the service key on the user's behalf, and the action
 is deleted when the run succeeds, so the user never sees a task they had chosen
 to have handled for them. When it fails, or the rule's routine was held back,
 the action stays for the user to handle.
+
+**At most 3 automatic runs per user and execution rule in an hour**
+(`execution.auto_run_limit_per_hour`). A run that succeeds without resolving
+what its action stands for — it fetched data that does not change the
+situation, say — lets the action rule raise the action again as soon as the
+data changes, and the run changes data itself: without a limit the two would
+take turns endlessly. An action beyond the limit is not run; it stays for the
+user, and the audit trail has a Warning `… held back: it ran automatically 3
+times in the last hour for this user, the limit …`. The count is kept in memory
+and starts anew when ActionExecutor restarts
+(docs/plans/automation-loop-limit.md).
 
 The WebUI's Action Guide offers the *Automatic* checkbox only where these
 conditions can hold, for the same reason: elsewhere it would have no effect.
@@ -399,7 +411,7 @@ Each run writes one entry to the user's audit trail in SystemManager (module
 | `internal/run` | One run of a routine for one user: the platform API bridge as `api`, time limit, result to AIManager, audit entry — the same for manual and automatic runs |
 | `internal/servicecall` | An automatic run's own two requests (automation setting, deleting the action), with the service key on the user's behalf |
 | `internal/manualrun` | Users' run requests from AIManager: claim, run, report |
-| `internal/autoexecute` | Automatic execution of new actions |
+| `internal/autoexecute` | Automatic execution of new actions, and the limit of automatic runs per user, rule and hour |
 | `internal/actionwatcher` | Watches ActionManager for new actions (on `tachyonik/lib/wswatcher`) |
 | `internal/executionrulewatcher` | Watches AIManager for rule changes and feed imports, debounced per rule, and for run requests (on `tachyonik/lib/wswatcher`) |
 | `internal/runaudit` | Wording of the audit-trail entries, and the tool runs read from the bridge's calls |

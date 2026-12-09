@@ -46,6 +46,11 @@ type ExecutionConfig struct {
 	// TimeoutSeconds is how long one run may take before its JavaScript is
 	// interrupted and the run counts as failed.
 	TimeoutSeconds int
+	// AutoRunLimitPerHour is how often one user's execution rule may run
+	// automatically in an hour; an action beyond it is left for the user
+	// (docs/plans/automation-loop-limit.md). 0: no limit, only from
+	// ACTIONEXECUTOR_EXECUTION_AUTO_RUN_LIMIT_PER_HOUR=0.
+	AutoRunLimitPerHour int
 }
 
 // HeartbeatConfig controls the liveness signal sent to SystemManager.
@@ -130,7 +135,8 @@ type FileConfig struct {
 		IntervalSeconds int `yaml:"interval_seconds"`
 	} `yaml:"heartbeat"`
 	Execution struct {
-		TimeoutSeconds int `yaml:"timeout_seconds"`
+		TimeoutSeconds      int `yaml:"timeout_seconds"`
+		AutoRunLimitPerHour int `yaml:"auto_run_limit_per_hour"`
 	} `yaml:"execution"`
 	Log struct {
 		FilePath  string `yaml:"file_path"`
@@ -176,7 +182,8 @@ func Load() (*Config, error) {
 			IntervalSeconds: 10,
 		},
 		Execution: ExecutionConfig{
-			TimeoutSeconds: 280,
+			TimeoutSeconds:      280,
+			AutoRunLimitPerHour: 3,
 		},
 		Log: LogConfig{
 			FilePath:  "./actionexecutor.log",
@@ -260,6 +267,7 @@ func applyFileConfig(cfg *Config, fileCfg *FileConfig, r *settings.Reader) {
 	r.FileInt("ai.timeout_seconds", fileCfg.AI.TimeoutSeconds, &cfg.AI.TimeoutSeconds, settings.Min(1))
 	r.FileInt("heartbeat.interval_seconds", fileCfg.Heartbeat.IntervalSeconds, &cfg.Heartbeat.IntervalSeconds, settings.Min(1))
 	r.FileInt("execution.timeout_seconds", fileCfg.Execution.TimeoutSeconds, &cfg.Execution.TimeoutSeconds, settings.Min(1))
+	r.FileInt("execution.auto_run_limit_per_hour", fileCfg.Execution.AutoRunLimitPerHour, &cfg.Execution.AutoRunLimitPerHour, settings.Min(1))
 	if fileCfg.Log.FilePath != "" {
 		cfg.Log.FilePath = fileCfg.Log.FilePath
 	}
@@ -310,6 +318,7 @@ func applyEnvOverrides(cfg *Config, r *settings.Reader) {
 	r.Int("ACTIONEXECUTOR_AI_TIMEOUT_SECONDS", &cfg.AI.TimeoutSeconds, settings.Min(1))
 	r.Int("ACTIONEXECUTOR_HEARTBEAT_INTERVAL_SECONDS", &cfg.Heartbeat.IntervalSeconds, settings.Min(1))
 	r.Int("ACTIONEXECUTOR_EXECUTION_TIMEOUT_SECONDS", &cfg.Execution.TimeoutSeconds, settings.Min(1))
+	r.Int("ACTIONEXECUTOR_EXECUTION_AUTO_RUN_LIMIT_PER_HOUR", &cfg.Execution.AutoRunLimitPerHour, settings.Min(1), settings.ZeroMeansOff())
 	if logPath := os.Getenv("ACTIONEXECUTOR_LOG_FILE"); logPath != "" {
 		cfg.Log.FilePath = logPath
 	}

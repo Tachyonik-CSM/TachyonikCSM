@@ -12,7 +12,9 @@
 // way — and deletes the action when the run succeeded, so the user never sees a
 // task they had already chosen to have handled for them. A qualifying action
 // whose rule's routine was held back — it predates the platform API, say — is
-// refused the same way a failed run is reported, and stays for the user.
+// refused the same way a failed run is reported, and stays for the user. So
+// does one beyond the limit of automatic runs per user and rule in an hour
+// (limit.go), which keeps a run that does not resolve its action from looping.
 package autoexecute
 
 import (
@@ -42,6 +44,8 @@ type Handler struct {
 	cfg   *config.Config
 	// gate lets a stop wait for a run in progress (SetGate); nil: none.
 	gate *drain.Gate
+	// limit counts the automatic runs per user and rule over the last hour.
+	limit *runLimiter
 }
 
 // SetGate makes every automatic run a unit of the daemon's stop gate: one
@@ -61,6 +65,7 @@ func New(
 		runner:      runner,
 		calls:       servicecall.New(),
 		cfg:         cfg,
+		limit:       newRunLimiter(cfg.Execution.AutoRunLimitPerHour),
 	}
 }
 
@@ -121,6 +126,16 @@ func (h *Handler) OnActionCreated(action actionwatcher.Action) {
 			return
 		}
 		logger.Warnf("autoexecute: execution rule %d has no loaded runtime", executionRuleID)
+		return
+	}
+
+	// At most so many automatic runs of this rule for this user an hour: one
+	// beyond is not started, and the action stays for the user.
+	if ok, ran := h.limit.take(action.UserID, executionRuleID); !ok {
+		why := fmt.Sprintf("held back: it ran automatically %d times in the last hour for this user, "+
+			"the limit (execution.auto_run_limit_per_hour); the action is left to handle by hand", ran)
+		logger.Warnf("autoexecute: action %d not executed: execution rule %d %s", action.ID, executionRuleID, why)
+		h.runner.RecordNotRun(action.UserID, subject, why)
 		return
 	}
 

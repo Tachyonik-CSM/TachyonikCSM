@@ -90,6 +90,12 @@ execution:
   # as a tool run does. The WebUI waits for a manual run's result at least
   # this long.
   timeout_seconds: 280  # Seconds above 0 (default: 280)
+  # How often one user's execution rule may run automatically in an hour. An
+  # action beyond it is not run but left for the user, and the audit trail says
+  # so: a run that succeeds without resolving its action would otherwise be
+  # raised and run again and again. Above 0. The file cannot switch it off:
+  # only ACTIONEXECUTOR_EXECUTION_AUTO_RUN_LIMIT_PER_HOUR=0 does.
+  auto_run_limit_per_hour: 3  # (default: 3) — Env: ACTIONEXECUTOR_EXECUTION_AUTO_RUN_LIMIT_PER_HOUR
                         # Env: ACTIONEXECUTOR_EXECUTION_TIMEOUT_SECONDS
 
 heartbeat:
