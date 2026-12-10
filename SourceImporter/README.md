@@ -548,6 +548,13 @@ reconnecting to AIManager), every failed import is retried once. Retries happen
 only on such changes, never on every poll, so a file that can't be imported
 isn't attempted in a loop.
 
+A **failed re-import** ("Re-import failed") is revisited the same way, on its
+type's rule change or a full reload, and re-imported rather than imported:
+the records of its last good import stay until a re-import succeeds
+(SI-IMP-03). Re-imports send the same audit events as imports: *Info* with
+the notes when one succeeded, *Warning* with the reason when it failed
+(SI-IMP-19).
+
 **To retry by hand,** select the resource in the Resources list and use the
 **Re-import** button. It calls ResourceManager's
 `POST /api/sources/{id}/reimport`, which puts the source back in "Analysed" and

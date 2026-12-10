@@ -11,6 +11,12 @@
 // of the type whose rule changed, since another type's routine is the same as
 // before and would fail the same way.
 //
+// A resource in "Re-import failed" waits the same way, on its own type's rule
+// or a full reload, and is re-imported again rather than imported (SI-IMP-03):
+// its records of the last good import are still there. The re-import pass
+// takes its share of the requests separately (takeReImports), since it runs
+// after the import pass has taken its own.
+//
 // Each request is used once, by the next pass, so a resource that cannot be
 // imported is tried again when something changed rather than on every poll.
 
@@ -26,6 +32,9 @@ type Revisit struct {
 	parked      bool
 	allFailed   bool
 	failedTypes map[string]bool
+	// For the re-import pass: failed re-imports of every type, or of these.
+	allReFailed   bool
+	reFailedTypes map[string]bool
 }
 
 // RuleChanged asks the next pass to revisit resources parked without a
@@ -41,6 +50,10 @@ func (r *Revisit) RuleChanged(sourceType string) {
 			r.failedTypes = map[string]bool{}
 		}
 		r.failedTypes[sourceType] = true
+		if r.reFailedTypes == nil {
+			r.reFailedTypes = map[string]bool{}
+		}
+		r.reFailedTypes[sourceType] = true
 	}
 }
 
@@ -52,6 +65,7 @@ func (r *Revisit) RulesReloaded() {
 	defer r.mu.Unlock()
 	r.parked = true
 	r.allFailed = true
+	r.allReFailed = true
 }
 
 // revisitPlan is one pass's share of the requests.
@@ -76,5 +90,19 @@ func (r *Revisit) take() revisitPlan {
 	defer r.mu.Unlock()
 	p := revisitPlan{parked: r.parked, allFailed: r.allFailed, failedTypes: r.failedTypes}
 	r.parked, r.allFailed, r.failedTypes = false, false, nil
+	return p
+}
+
+// takeReImports hands over the requests for failed re-imports and clears
+// them; retriesFailed of the plan answers which are due. A nil Revisit has
+// none.
+func (r *Revisit) takeReImports() revisitPlan {
+	if r == nil {
+		return revisitPlan{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p := revisitPlan{allFailed: r.allReFailed, failedTypes: r.reFailedTypes}
+	r.allReFailed, r.reFailedTypes = false, nil
 	return p
 }

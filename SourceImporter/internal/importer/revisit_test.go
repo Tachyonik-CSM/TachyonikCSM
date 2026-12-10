@@ -88,3 +88,76 @@ func TestANilRevisitIsAnOrdinaryPass(t *testing.T) {
 		t.Errorf("selected %v", got)
 	}
 }
+
+// Failed re-imports (SI-IMP-03, IMP question 3): a rule change
+// re-imports those of its type again, a full reload all of them, an ordinary
+// pass none; a source in "Imported" is re-imported when its version is
+// outdated, as before.
+var reImportSources = []rscmanager.Source{
+	{ID: 10, Status: "Re-import failed", SourceType: "Nmap XML Report"},
+	{ID: 11, Status: "Re-import failed", SourceType: "Nessus XML Report"},
+	{ID: 12, Status: "Imported", SourceType: "Nmap XML Report", ImporterVersion: strPtr("AI-Nmap XML Report-v1")},
+	{ID: 13, Status: "Imported", SourceType: "Nessus XML Report", ImporterVersion: strPtr("AI-Nessus XML Report-v2")},
+	{ID: 14, Status: "Re-import failed", SourceType: "Unknown CSV"},
+	{ID: 15, Status: "Re-import failed", SourceType: "Nmap XML Report", TestRoutineID: int64Ptr(7)},
+}
+
+func strPtr(s string) *string { return &s }
+func int64Ptr(n int64) *int64 { return &n }
+
+// The loaded routines' versions; Unknown CSV has none.
+func versionOf(sourceType string) string {
+	switch sourceType {
+	case "Nmap XML Report":
+		return "AI-Nmap XML Report-v2"
+	case "Nessus XML Report":
+		return "AI-Nessus XML Report-v2"
+	}
+	return ""
+}
+
+func reImportIDs(r *Revisit) []int64 {
+	var ids []int64
+	for _, s := range selectReImports(reImportSources, r.takeReImports(), versionOf) {
+		ids = append(ids, s.ID)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
+}
+
+func TestAnOrdinaryReImportPassTakesOnlyOutdatedVersions(t *testing.T) {
+	if got := reImportIDs(&Revisit{}); !equal(got, []int64{12}) {
+		t.Errorf("re-imported %v, want [12]", got)
+	}
+}
+
+func TestARuleChangeRetriesFailedReImportsOfItsType(t *testing.T) {
+	r := &Revisit{}
+	r.RuleChanged("Nmap XML Report")
+	if got := reImportIDs(r); !equal(got, []int64{10, 12}) {
+		t.Errorf("re-imported %v, want [10 12]", got)
+	}
+	// Once: the next pass is ordinary again.
+	if got := reImportIDs(r); !equal(got, []int64{12}) {
+		t.Errorf("second pass re-imported %v, want [12]", got)
+	}
+}
+
+func TestAFullReloadRetriesEveryFailedReImportWithARoutine(t *testing.T) {
+	r := &Revisit{}
+	r.RulesReloaded()
+	if got := reImportIDs(r); !equal(got, []int64{10, 11, 12}) {
+		t.Errorf("re-imported %v, want [10 11 12]", got)
+	}
+}
+
+// The import pass and the re-import pass each take their own share: the
+// import pass taking its requests leaves the re-import pass's.
+func TestTheTwoPassesTakeTheirOwnRequests(t *testing.T) {
+	r := &Revisit{}
+	r.RuleChanged("Nmap XML Report")
+	r.take()
+	if got := reImportIDs(r); !equal(got, []int64{10, 12}) {
+		t.Errorf("re-imported %v after the import pass took its share, want [10 12]", got)
+	}
+}

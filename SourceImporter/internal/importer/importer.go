@@ -278,8 +278,9 @@ func (i *Importer) getImporterVersion(sourceType string) string {
 	return ""
 }
 
-// ProcessReImports checks for sources with status "Imported" that need re-importing
-// due to a newer importer version being available
+// ProcessReImports re-imports the sources in "Imported" whose importer version
+// is outdated (SI-IMP-04), and, after a rule change, those in "Re-import
+// failed" of the changed rule's type (SI-IMP-03).
 func (i *Importer) ProcessReImports() error {
 	// Get all sources via API
 	allSources, err := i.rscManagerAPI.ListAllSources()
@@ -287,34 +288,12 @@ func (i *Importer) ProcessReImports() error {
 		return fmt.Errorf("failed to get sources: %w", err)
 	}
 
-	// Filter sources with "Imported" status that have an outdated importer version
-	var sourcesToReImport []rscmanager.Source
-	for _, source := range allSources {
-		// Test sources are never (re-)imported.
-		if source.TestRoutineID != nil {
-			continue
-		}
-		if source.Status != "Imported" {
-			continue
-		}
-
-		// Get the current importer version for this source type
-		currentVersion := i.getImporterVersion(source.SourceType)
-		if currentVersion == "" {
-			continue
-		}
-
-		// Check if the source was imported with an older version
-		if source.ImporterVersion == nil || *source.ImporterVersion != currentVersion {
-			sourcesToReImport = append(sourcesToReImport, source)
-		}
-	}
-
+	sourcesToReImport := selectReImports(allSources, i.revisit.takeReImports(), i.getImporterVersion)
 	if len(sourcesToReImport) == 0 {
 		return nil
 	}
 
-	logger.Infof("Found %d sources that need re-importing due to newer importer versions...", len(sourcesToReImport))
+	logger.Infof("Found %d sources to re-import (newer importer version, or a failed re-import after a rule change)...", len(sourcesToReImport))
 
 	if left := i.eachSource(sourcesToReImport, func(source *rscmanager.Source) {
 		if err := i.reImportSource(source); err != nil {
@@ -364,9 +343,13 @@ func (i *Importer) reImportSource(source *rscmanager.Source) error {
 	} else {
 		importErr = fmt.Errorf("AI importer not available")
 	}
-	// If import failed, update status and return
+	// If import failed, update status and return. The audit events are an
+	// import's (SI-IMP-19).
 	if importErr != nil {
 		logger.Errorf("Re-import failed for source %d: %v", source.ID, importErr)
+		i.emitAudit(source.UserID, "Warning", fmt.Sprintf(
+			"Re-import failed for resource %q (id %d): %v", source.Filename, source.ID, importErr,
+		))
 		if _, err := i.rscManagerAPI.UpdateSource(source.ID, source.SourceType, "Re-import failed", nil, &importerVersion); err != nil {
 			return fmt.Errorf("failed to update status to Re-import failed: %w", err)
 		}
@@ -405,11 +388,40 @@ func (i *Importer) reImportSource(source *rscmanager.Source) error {
 
 	// Update status to "Imported" with new version
 	logger.Infof("Re-import successful for source %d: %s", source.ID, importNotes)
+	i.emitAudit(source.UserID, "Info", fmt.Sprintf(
+		"Resource %q (id %d) re-imported: %s", source.Filename, source.ID, importNotes,
+	))
 	if _, err := i.rscManagerAPI.UpdateSource(source.ID, source.SourceType, "Imported", &importNotes, &importerVersion); err != nil {
 		return fmt.Errorf("failed to update status to Imported: %w", err)
 	}
 
 	return nil
+}
+
+// selectReImports picks the sources the re-import pass takes: one in
+// "Imported" whose importer version differs from its type's (SI-IMP-04), and
+// one in "Re-import failed" whose type the plan retries (SI-IMP-03). Both need
+// a routine loaded for the type (versionOf answers ""); test sources are
+// never re-imported.
+func selectReImports(allSources []rscmanager.Source, revisit revisitPlan, versionOf func(sourceType string) string) []rscmanager.Source {
+	var out []rscmanager.Source
+	for _, source := range allSources {
+		if source.TestRoutineID != nil {
+			continue
+		}
+		switch source.Status {
+		case "Imported":
+			v := versionOf(source.SourceType)
+			if v != "" && (source.ImporterVersion == nil || *source.ImporterVersion != v) {
+				out = append(out, source)
+			}
+		case "Re-import failed":
+			if revisit.retriesFailed(source.SourceType) && versionOf(source.SourceType) != "" {
+				out = append(out, source)
+			}
+		}
+	}
+	return out
 }
 
 // selectSources picks the sources that need an import attempt this pass.
