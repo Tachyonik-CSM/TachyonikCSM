@@ -158,6 +158,20 @@ SA-IF-07.*
 catalogue update together.
 *Reason: SI-GEN-17, SI-IF-06: the connection may have missed any change.*
 
+**SI-IF-13** From **ResourceManager**:
+
+| Message | Payload | SourceImporter |
+|---|---|---|
+| `SOURCE_CREATED`, `SOURCE_UPDATED` with `status` `Analysed` | the source | queues it (SI-IMP-22) |
+| `SOURCE_CREATED`, `SOURCE_UPDATED` with any other status | the source | nothing |
+
+A (re)connect MUST start a sweep (SI-IMP-21).
+*Reason: `Analysed` is what a source waiting for SourceImporter has, whoever
+set it: SourceAnalyser's result, the Re-import button, a routine test source
+for SourceImporter. Its own statuses and outcomes come back as
+`SOURCE_UPDATED` with another status, so writing them causes no loop. As
+SA-IF-10.*
+
 **SI-IF-12** A message of any other type, or one whose payload cannot be read,
 MUST be ignored.
 *Reason: the managers broadcast many types to all internal listeners; a new
@@ -169,7 +183,9 @@ All with the internal service key of the service called (SI-SEC-01).
 
 | Service | Call | For |
 |---|---|---|
-| ResourceManager | `GET /api/sources`, naming no user | every user's sources, test sources included (SI-IMP-01) |
+| ResourceManager | `GET /api/sources`, naming no user | every user's sources, test sources included: the sweep (SI-IMP-21) |
+| | `/ws` | sources announced as waiting (SI-IF-13) |
+| | `GET /api/sources/{id}` | a queued source read again (SI-IMP-22) |
 | | `GET /api/sources/{id}/file` | the file, with its original name in `X-Original-Filename` (SI-IMP-09) |
 | | `PATCH /api/sources/{id}` with `sourceType` (unchanged), `status`, and `importNotes` and `importerVersion` where SI-IMP says | the status and outcome (SI-IMP-07, -13, -14, -16, -17) |
 | AssetManager | `POST /api/assets`, `/api/vulnerabilities`, `/api/detections` with `sourceId`, `sourceLabel` and `userId` | the records (SI-IMP-11) |

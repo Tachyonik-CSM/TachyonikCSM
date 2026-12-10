@@ -48,7 +48,11 @@ aimanager:
   internal_service_key: ""            # required; no default
 
 importer:
-  poll_interval: 5                    # seconds between polls for new sources, above 0; default: 5
+  sweep_interval_seconds: 300         # seconds between sweeps of the whole source list, above 0; default: 300
+                                      # — Env: SOURCEIMPORTER_SWEEP_INTERVAL_SECONDS. Sources are imported when
+                                      # ResourceManager announces them; the sweep is the safety net for a message
+                                      # lost while the connection was down. poll_interval (before 2026-12-10) is
+                                      # ignored with a warning for this release, and refused by the next.
   js_exec_timeout_seconds: 30         # max seconds one call into an import routine may run before it is
                                       # interrupted and that source fails; above 0. The file cannot switch it
                                       # off: only SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS=0 does.

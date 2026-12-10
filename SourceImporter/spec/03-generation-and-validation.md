@@ -20,7 +20,7 @@ with their routines; a rule without one is shown so in the rule dialog, and a
 request generates it. The startup generation it replaces used a routine the
 administrator had not been asked about, which AIManager did not name as
 active, called the AI for a rule at every restart while its generation kept
-failing, and held back the heartbeat and the first import pass meanwhile (as
+failing, and held back the heartbeat and the first imports meanwhile (as
 SA-GEN-02, withdrawn).*
 
 **SI-GEN-02** Once a generation request has been handled, whatever its

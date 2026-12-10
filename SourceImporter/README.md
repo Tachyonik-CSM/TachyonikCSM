@@ -26,10 +26,10 @@ specification wins.
 
 ## Overview
 
-SourceImporter automatically processes the sources with status "Analysed" that it reads from ResourceManager's API. It:
+SourceImporter automatically processes the sources with status "Analysed" that ResourceManager announces. It:
 
-1. Lists every user's sources from ResourceManager every `poll_interval` seconds
-2. Processes sources with status "Analysed"
+1. Queues every source ResourceManager announces with status "Analysed" over its WebSocket (`SOURCE_CREATED` / `SOURCE_UPDATED`), and what a sweep of every user's source list finds — at startup, on every reconnect to ResourceManager, at once after a rule change, and every `sweep_interval_seconds` (300) as the safety net for a message lost while the connection was down (SI-IMP-01, SI-IMP-21)
+2. Reads each queued source again and imports it while it is still waiting, one after the other (SI-IMP-22)
 3. Runs the import rule's routine for the source's type over the file (e.g. an OpenVAS report)
 4. Creates the assets, vulnerabilities, detections and scan coverage it returns through AssetManager's API
 5. Updates the source's status to "Imported" or "Import failed" (or "No import routine")
@@ -172,7 +172,7 @@ aimanager:                             # AI provider + system prompt, read at ru
   internal_service_key: ""
 
 importer:
-  poll_interval: 5                     # seconds
+  sweep_interval_seconds: 300          # seconds between sweeps of the whole source list
   js_exec_timeout_seconds: 30          # seconds one call into a routine may run
 
 heartbeat:
@@ -203,7 +203,7 @@ Environment variables override configuration file values:
 | `SOURCEIMPORTER_SYSTEMMANAGER_INTERNAL_SERVICE_KEY` | SystemManager service key | — |
 | `SOURCEIMPORTER_AIMANAGER_URL` | AIManager base URL | `http://localhost:8085` |
 | `SOURCEIMPORTER_AIMANAGER_INTERNAL_SERVICE_KEY` | AIManager service key | — |
-| `SOURCEIMPORTER_POLL_INTERVAL` | Seconds between polls for new sources, a whole number above 0 | `5` |
+| `SOURCEIMPORTER_SWEEP_INTERVAL_SECONDS` | Seconds between sweeps of the whole source list, a whole number above 0 | `300` |
 | `SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS` | Seconds one call into an import routine may run before it is interrupted and that source fails, a whole number above 0; `0` switches the budget off (only here: in the file a `0` means the default) | `30` |
 | `SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS` | Liveness heartbeat interval, in whole seconds above 0 | `10` |
 | `SOURCEIMPORTER_LOG_FILE` | Log file path | `./sourceimporter.log` |
@@ -221,6 +221,11 @@ off, and `SOURCEIMPORTER_POLL_INTERVAL=5s` read as 5 — so check a deployment's
 variables when upgrading.
 
 #### Names before 2026-12-10
+
+`importer.poll_interval` and `SOURCEIMPORTER_POLL_INTERVAL` are ignored since
+2026-12-10, with a warning at startup naming `sweep_interval_seconds` and the
+interval in effect: sources are imported when ResourceManager announces them.
+Remove them; the next release refuses the key (SI-OPS-17).
 
 The services' settings follow AssetManager's layout since 2026-12-10
 (SI-OPS-06). For this release the old names are still read, each with a
@@ -268,10 +273,10 @@ The daemon will:
 Send `SIGINT` (Ctrl+C) or `SIGTERM` to shut down gracefully (SI-OPS-09):
 - The source being imported or re-imported is finished, so its records and
   its status are written together
-- No further source is started; the rest of the pass is picked up at the next
-  start
+- No further source is started; the queue is dropped, and the next start's
+  sweep picks up what is left
 - A source left in "Importing" or "Re-importing" — after a crash, say — is
-  imported or re-imported again by the first pass after the next start
+  imported or re-imported again by the first sweep after the next start
   (SI-IMP-20)
 - A routine generation in progress is not waited for; its request is cleared
   at the next start
@@ -421,8 +426,8 @@ surface as an ordinary "Import failed" — no operator action is needed to recov
   user's included), and the call stack is capped so runaway recursion fails that
   import instead of ending the process.
 - **30 seconds per routine, by default** (`importer.js_exec_timeout_seconds`,
-  SI-OPS-15). goja cannot be preempted and this daemon polls on a
-  single goroutine, so a routine that never returns would silently stop every
+  SI-OPS-15). goja cannot be preempted and this daemon imports on a
+  single worker goroutine, so a routine that never returns would silently stop every
   import until the process was restarted. The budget covers loading the routine,
   the call itself, and reading the result back (a property getter is routine code
   too). A routine that hits it fails that one source and the daemon moves on.
@@ -544,11 +549,12 @@ recorded as imported, and its notes say what was left out.
 ```
 
 **A failed import is retried when its type's rule changes.** When an import
-rule is created, changed or gets a new routine, the next pass retries every
+rule is created, changed or gets a new routine, the next sweep — at once —
+retries every
 "Import failed" source of that rule's type once. It also revisits sources in
 "No import routine". After a full reload (a feed import, or the daemon
 reconnecting to AIManager), every failed import is retried once. Retries happen
-only on such changes, never on every poll, so a file that can't be imported
+only on such changes, never on every sweep, so a file that can't be imported
 isn't attempted in a loop.
 
 A **failed re-import** ("Re-import failed") is revisited the same way, on its
@@ -561,7 +567,8 @@ the notes when one succeeded, *Warning* with the reason when it failed
 **To retry by hand,** select the resource in the Resources list and use the
 **Re-import** button. It calls ResourceManager's
 `POST /api/sources/{id}/reimport`, which puts the source back in "Analysed" and
-clears the failed attempt's notes. The daemon imports it on its next poll.
+clears the failed attempt's notes. ResourceManager announces it, and the daemon
+imports it at once.
 
 **An asset that already exists counts as imported.** AssetManager answers a
 create with 201 for a new asset and 200 for one it already had and has now
@@ -578,8 +585,9 @@ AssetManager's API; what a record may contain is AssetManager's API document
 
 ### Daemon not processing sources
 
-1. Check that sources have reached status "Analysed" — the daemon polls
-   ResourceManager over HTTP for them:
+1. Check that sources have reached status "Analysed" — the daemon is told of
+   them over ResourceManager's WebSocket, and sweeps the list every
+   `sweep_interval_seconds`; the log says whether the connection is up:
    ```bash
    curl -H "X-Internal-Service-Key: $KEY" http://localhost:8080/api/sources
    ```
@@ -617,13 +625,19 @@ AssetManager's API; what a record may contain is AssetManager's API document
   pathological file kills this container instead of exhausting host memory and
   letting the kernel choose an OOM victim elsewhere in the stack.
 
-  A restart after such a kill does not retry the file: a source's status is set
-  to "Importing" before its file is fetched, and the poll loop only picks up
-  "Analysed".
+  A restart after such a kill retries the file: a source's status is set to
+  "Importing" before its file is fetched, and the first sweep after a start
+  imports a source left in "Importing" again (SI-IMP-20). A file that kills
+  the container every time therefore restarts it in a loop until the source is
+  deleted.
 - CPU: Low (event-driven, mostly idle)
 
 ## Architecture
 
+- **Source Watcher**: WebSocket connection to ResourceManager for the sources
+  announced as "Analysed"; a reconnect asks for a sweep
+- **Worker**: the queue (each source once, read again before it is worked on)
+  and the sweep, one source after the other
 - **Rule Watcher**: WebSocket connection to AIManager for import-rule changes
 - **AIManager Watcher**: module AI settings and the platform API catalogue
   (AssetManager's document, for the records a routine returns)

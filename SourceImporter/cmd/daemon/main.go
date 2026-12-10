@@ -7,8 +7,8 @@
 // AIManager/SystemManager clients, resolves the configured AI chat client, and
 // wires up the AIImporter and the Importer. It then starts the AIManager
 // watchers (live AI-settings, import-rule and API catalogue changes) and the SystemManager
-// heartbeat, and runs the poll loop that drives importing until it receives
-// SIGINT/SIGTERM.
+// heartbeat, connects to ResourceManager for the sources it announces as
+// waiting, and runs the import worker until it receives SIGINT/SIGTERM.
 //
 // The AI is optional here in a way worth stating: it is needed only to
 // *generate* an import routine. Executing an already-generated routine is plain
@@ -131,7 +131,7 @@ func main() {
 	runDaemon(cfg)
 }
 
-// runDaemon starts the daemon with polling, AI import support, and watchers.
+// runDaemon starts the daemon with the import worker, AI import support, and watchers.
 // setupAIImporter builds the AI importer and starts the watchers that keep it
 // current.
 //
@@ -143,7 +143,7 @@ func main() {
 //
 // Returns the revisit requests, which the caller hands to the Importer — the
 // watcher closures fill them whenever a rule changes or the rules reload, so
-// the next poll re-examines resources parked in "No import routine" and failed
+// the next sweep re-examines resources parked in "No import routine" and failed
 // imports of the changed rule's type. Shared rather than a method call because
 // these closures are built before the Importer exists.
 //
@@ -179,7 +179,7 @@ func setupAIImporter(cfg *config.Config, rscManagerClient *rscmanager.Client, ai
 		loadedAtStartup = false
 	}
 	// A later load may import what had no routine or failed before: it
-	// requests both for the next poll.
+	// requests both for the next sweep.
 	ruleLoader := reload.New("the import rules", func() error {
 		if err := loadRules(); err != nil {
 			return err
@@ -255,7 +255,7 @@ func setupAIImporter(cfg *config.Config, rscManagerClient *rscmanager.Client, ai
 		// A changed/created rule may match resources previously parked in
 		// "No import routine", and its routine — generated, regenerated or
 		// switched — may now import what failed before. Request both for the
-		// next poll; failed imports only of this rule's type.
+		// next sweep; failed imports only of this rule's type.
 		var ruleType string
 		if rule, ok := aiImp.Rules()[event.RuleID]; ok {
 			ruleType = rule.Type
@@ -321,7 +321,7 @@ func logStartupConfig(cfg *config.Config) {
 	logger.Infof("  AssetManager URL: %s", cfg.AssetManager.URL)
 	logger.Infof("  SystemManager URL: %s", cfg.SystemManager.URL)
 	logger.Infof("  AIManager URL: %s", cfg.AIManager.URL)
-	logger.Infof("  Poll Interval: %d seconds", cfg.Importer.PollInterval)
+	logger.Infof("  Sweep Interval: %d seconds", cfg.Importer.SweepIntervalSeconds)
 	if cfg.Importer.JSExecTimeoutSeconds > 0 {
 		logger.Infof("  JS Exec Timeout: %ds", cfg.Importer.JSExecTimeoutSeconds)
 	} else {
@@ -401,7 +401,7 @@ func runDaemon(cfg *config.Config) {
 	imp := importer.New(assetManagerClient, rscManagerClient, aiImp)
 	imp.SetRevisit(revisitImport)
 	// The sources an earlier run left half way, in "Importing" or
-	// "Re-importing", are taken up by the first passes (SI-IMP-20).
+	// "Re-importing", are taken up by the first sweep (SI-IMP-20).
 	revisitImport.Started()
 	// Wire SystemManager audit-event client. Best-effort: nil-safe in Importer.
 	smClient := systemmanager.NewClient(cfg.SystemManager.URL, cfg.SystemManager.InternalServiceKey)
@@ -416,56 +416,34 @@ func runDaemon(cfg *config.Config) {
 		InternalServiceKey: cfg.SystemManager.InternalServiceKey,
 	}, logger.Errorf)
 
-	runPollingLoop(cfg, imp)
+	runWorker(cfg, imp)
 }
 
-// runPollingLoop drives the daemon until a termination signal arrives.
+// runWorker drives the daemon until a termination signal arrives
+// (SI-IMP-01, SI-IMP-21). ResourceManager's watcher queues every source it
+// announces as "Analysed" and asks for a sweep on every (re)connect, since
+// messages sent while the connection was down are lost; the worker sweeps at
+// start, after a rule change and every sweep interval.
 //
-// Both passes are attempted on every tick, and an error in one does not skip
-// the other: a source that cannot be imported must not also stop re-imports
-// from being noticed.
-//
-// The signal is watched on its own goroutine, so it reaches a pass that is
-// running: the pass finishes the source it is on and takes no further one,
-// rather than the whole pass being waited for (SI-OPS-09).
-func runPollingLoop(cfg *config.Config, imp *importer.Importer) {
-	ticker := time.NewTicker(time.Duration(cfg.Importer.PollInterval) * time.Second)
-	defer ticker.Stop()
+// The signal cancels the worker's context, which it notices between two
+// sources: the source being imported is finished, no further one is started
+// (SI-OPS-09).
+func runWorker(cfg *config.Config, imp *importer.Importer) {
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
 
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-	stop := make(chan struct{})
+	rmWatcher := rscmanager.NewWatcher(cfg.ResourceManager.URL, cfg.ResourceManager.InternalServiceKey, imp.Enqueue, imp.RequestSweep)
+	rmWatcher.Start()
+	defer rmWatcher.Close()
+
 	go func() {
-		sig := <-sigChan
-		logger.Infof("Received signal: %v. Finishing the source being imported, then shutting down...", sig)
-		imp.Stop()
-		close(stop)
+		<-ctx.Done()
+		logger.Info("Received a stop signal. Finishing the source being imported, then shutting down...")
 	}()
 
-	logger.Infof("SourceImporter daemon is running. Checking every %d seconds...", cfg.Importer.PollInterval)
-
-	for {
-		select {
-		case <-ticker.C:
-			// New sources (status: Analysed).
-			if err := imp.ProcessSources(); err != nil {
-				logger.Errorf("Error processing sources: %v", err)
-			}
-			if imp.Stopping() {
-				break
-			}
-			// Re-imports (status: Imported, outdated importer version).
-			if err := imp.ProcessReImports(); err != nil {
-				logger.Errorf("Error processing re-imports: %v", err)
-			}
-
-		case <-stop:
-		}
-		if imp.Stopping() {
-			logger.Info("Daemon stopped")
-			return
-		}
-	}
+	logger.Infof("SourceImporter daemon is running. Importing what ResourceManager announces, sweeping every %d seconds...", cfg.Importer.SweepIntervalSeconds)
+	imp.Run(ctx, time.Duration(cfg.Importer.SweepIntervalSeconds)*time.Second)
+	logger.Info("Daemon stopped")
 }
 
 func runHelp() {

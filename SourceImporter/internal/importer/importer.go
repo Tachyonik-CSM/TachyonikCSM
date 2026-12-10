@@ -2,18 +2,20 @@
 // SPDX-FileCopyrightText: 2026 Tachyonik GmbH
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Package importer is the core import engine driven by the daemon's poll loop.
-// Each pass it lists sources from ResourceManager, picks those in "Analysed",
-// runs the matching AI-generated routine over the file, and writes the assets,
-// vulnerabilities and detections it yields to AssetManager, moving the source to
-// "Imported" or "Import failed".
+// Package importer is the core import engine. Its worker (worker.go) imports
+// the sources queued for it one after the other: a source ResourceManager
+// announces as "Analysed", and what a sweep of the whole source list finds
+// (SI-IMP-01, SI-IMP-21). An import runs the matching AI-generated routine over
+// the file, and writes the assets, vulnerabilities and detections it yields to
+// AssetManager, moving the source to "Imported" or "Import failed".
 //
-// A second pass re-imports: a source already "Imported" is revisited when the
-// routine that produced it has moved on, and records the new run no longer
-// produces are deleted as stale rather than left behind. Sources parked in "No
-// import routine" are revisited whenever the rules change, and sources in
-// "Import failed" whenever the rule of their type does — see Revisit, which the
-// daemon shares with the rule watcher.
+// A re-import: a source already "Imported" is revisited when the rule that
+// produced it has moved on, and records the new run no longer produces are
+// deleted as stale rather than left behind. Sources parked in "No import
+// routine" are revisited whenever the rules change, and sources in "Import
+// failed" or "Re-import failed" whenever the rule of their type does — see
+// Revisit, which the daemon shares with the rule watcher, and which asks the
+// worker for a sweep at once.
 //
 // Transient test sources take a dry-run path that counts what a routine would
 // produce and writes that summary into the source's import notes without ever
@@ -23,7 +25,6 @@ package importer
 import (
 	"encoding/json"
 	"fmt"
-	"sync/atomic"
 	"time"
 
 	"tachyonik/lib/logger"
@@ -46,37 +47,13 @@ type Importer struct {
 	aiImporter      *aiimporter.AIImporter // nil if AI not configured
 	auditEmitter    AuditEmitter
 	// revisit is filled by the daemon's rule-change paths with what the next
-	// ProcessSources should try again; see Revisit.
+	// sweep should try again; see Revisit.
 	revisit *Revisit
-	// stopping is set by Stop: a pass finishes the source it is on and
-	// takes no further one (SI-OPS-09).
-	stopping atomic.Bool
-}
-
-// Stop asks the passes to finish the source they are on and take no further
-// one. A source already being imported is finished, so its records and its
-// status are written together; the others wait for the next start. Safe to
-// call from another goroutine (the daemon's signal handler).
-func (i *Importer) Stop() {
-	i.stopping.Store(true)
-}
-
-// Stopping reports whether Stop was called.
-func (i *Importer) Stopping() bool {
-	return i.stopping.Load()
-}
-
-// eachSource calls f for each source in turn until Stop is called: the source
-// f is on is finished, no further one is started (SI-OPS-09). It reports how
-// many sources it left.
-func (i *Importer) eachSource(sources []rscmanager.Source, f func(*rscmanager.Source)) int {
-	for n := range sources {
-		if i.Stopping() {
-			return len(sources) - n
-		}
-		f(&sources[n])
-	}
-	return 0
+	// The queue and the worker (worker.go).
+	queue queue
+	// sweepCh asks the worker for a sweep; requests made while one is
+	// pending are one sweep.
+	sweepCh chan struct{}
 }
 
 // New builds an Importer.
@@ -91,6 +68,8 @@ func New(assetManagerAPI *assetmanager.Client, rscManagerAPI *rscmanager.Client,
 		assetManagerAPI: assetManagerAPI,
 		rscManagerAPI:   rscManagerAPI,
 		aiImporter:      aiImporter,
+		queue:           newQueue(),
+		sweepCh:         make(chan struct{}, 1),
 	}
 }
 
@@ -105,6 +84,11 @@ func (i *Importer) SetAuditEmitter(e AuditEmitter) {
 // closures are built in main before the Importer exists and write it directly.
 func (i *Importer) SetRevisit(r *Revisit) {
 	i.revisit = r
+	if r != nil {
+		// A rule change is announced by no message about a source: the
+		// worker sweeps at once (SI-IMP-21).
+		r.setNotify(i.RequestSweep)
+	}
 }
 
 func (i *Importer) emitAudit(userID int64, level, message string) {
@@ -114,42 +98,6 @@ func (i *Importer) emitAudit(userID int64, level, message string) {
 	if err := i.auditEmitter.CreateAuditEvent(userID, level, "SourceImporter", message); err != nil {
 		logger.Warnf("audit event emit failed: %v", err)
 	}
-}
-
-// ProcessSources processes all sources with "Analysed" status
-func (i *Importer) ProcessSources() error {
-	// Get all sources via API
-	allSources, err := i.rscManagerAPI.ListAllSources()
-	if err != nil {
-		return fmt.Errorf("failed to get sources: %w", err)
-	}
-
-	// When the import rules have just changed, also re-visit resources parked
-	// in "No import routine" — a rule that now exists may match them — and
-	// failed imports of the types whose rules changed. The requests are
-	// one-shot, so ordinary polls don't re-scan terminal resources every tick.
-	revisit := i.revisit.take()
-
-	sources := selectSources(allSources, revisit)
-
-	if len(sources) == 0 {
-		return nil
-	}
-
-	logger.Infof("Processing %d sources for import...", len(sources))
-	for _, source := range sources {
-		logger.Infof("  Source %d: %s (type: %s, user: %d)", source.ID, source.Filename, source.SourceType, source.UserID)
-	}
-
-	if left := i.eachSource(sources, func(source *rscmanager.Source) {
-		if err := i.processSource(source); err != nil {
-			logger.Errorf("Error processing source %d: %v", source.ID, err)
-		}
-	}); left > 0 {
-		logger.Infof("Stopping: %d sources left for the next start", left)
-	}
-
-	return nil
 }
 
 func (i *Importer) processSource(source *rscmanager.Source) error {
@@ -276,34 +224,6 @@ func (i *Importer) getImporterVersion(sourceType string) string {
 		}
 	}
 	return ""
-}
-
-// ProcessReImports re-imports the sources in "Imported" whose importer version
-// is outdated (SI-IMP-04), and, after a rule change, those in "Re-import
-// failed" of the changed rule's type (SI-IMP-03).
-func (i *Importer) ProcessReImports() error {
-	// Get all sources via API
-	allSources, err := i.rscManagerAPI.ListAllSources()
-	if err != nil {
-		return fmt.Errorf("failed to get sources: %w", err)
-	}
-
-	sourcesToReImport := selectReImports(allSources, i.revisit.takeReImports(), i.getImporterVersion)
-	if len(sourcesToReImport) == 0 {
-		return nil
-	}
-
-	logger.Infof("Found %d sources to re-import (newer importer version, or a failed re-import after a rule change)...", len(sourcesToReImport))
-
-	if left := i.eachSource(sourcesToReImport, func(source *rscmanager.Source) {
-		if err := i.reImportSource(source); err != nil {
-			logger.Errorf("Error re-importing source %d: %v", source.ID, err)
-		}
-	}); left > 0 {
-		logger.Infof("Stopping: %d sources left to re-import at the next start", left)
-	}
-
-	return nil
 }
 
 // reImportSource performs a re-import of a source, updating existing records and cleaning up stale ones

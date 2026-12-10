@@ -5,7 +5,7 @@
 // Package config loads the daemon's configuration from, in increasing order of
 // precedence, built-in defaults, config.yaml and environment variables.
 //
-// It covers the poll interval, the routines' execution budget, the four service endpoints SourceImporter talks
+// It covers the sweep interval, the routines' execution budget, the four service endpoints SourceImporter talks
 // to (ResourceManager, AssetManager, AIManager, SystemManager) with their
 // internal service keys, the SystemManager heartbeat, and logging. The AI
 // section holds only what a bootstrap needs: the authoritative AI assignment and
@@ -26,6 +26,8 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"strconv"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 	"tachyonik/lib/settings"
@@ -51,7 +53,9 @@ type HeartbeatConfig struct {
 }
 
 type ImporterConfig struct {
-	PollInterval int
+	// SweepIntervalSeconds: how often the whole source list is gone
+	// through, as a safety net for what no message brings (SI-IMP-21).
+	SweepIntervalSeconds int
 	// JSExecTimeoutSeconds bounds one call into a routine (SI-SEC-08,
 	// SI-OPS-15). 0 switches the budget off, which only the environment can
 	// ask for: in the file a 0 cannot be told from an absent key.
@@ -109,7 +113,9 @@ type FileConfig struct {
 	OldResourceManager *FileServiceConfig `yaml:"rscmanager"`
 	OldAIManager       *FileServiceConfig `yaml:"ai_manager"`
 	Importer           struct {
+		// PollInterval is accepted for one release and ignored (SI-OPS-17).
 		PollInterval         int `yaml:"poll_interval"`
+		SweepIntervalSeconds int `yaml:"sweep_interval_seconds"`
 		JSExecTimeoutSeconds int `yaml:"js_exec_timeout_seconds"`
 	} `yaml:"importer"`
 	Heartbeat struct {
@@ -148,7 +154,7 @@ func Load() (*Config, error) {
 			InternalServiceKey: "",
 		},
 		Importer: ImporterConfig{
-			PollInterval:         5,
+			SweepIntervalSeconds: 300,
 			JSExecTimeoutSeconds: 30,
 		},
 		Heartbeat: HeartbeatConfig{
@@ -198,6 +204,10 @@ func Load() (*Config, error) {
 	if err := r.Err(); err != nil {
 		return nil, err
 	}
+	// The warnings name the sweep interval in effect, known only now.
+	for n, w := range cfg.Warnings {
+		cfg.Warnings[n] = strings.ReplaceAll(w, sweepPlaceholder, strconv.Itoa(cfg.Importer.SweepIntervalSeconds))
+	}
 
 	return cfg, nil
 }
@@ -212,7 +222,10 @@ func applyFileConfig(cfg *Config, fileCfg *FileConfig, r *settings.Reader) {
 	applyFileService(&cfg.SystemManager.URL, &cfg.SystemManager.InternalServiceKey, fileCfg.SystemManager)
 	applyOldSection(cfg, r, &cfg.AIManager.URL, &cfg.AIManager.InternalServiceKey, "ai_manager", "aimanager", fileCfg.OldAIManager, fileCfg.AIManager)
 	applyFileService(&cfg.AIManager.URL, &cfg.AIManager.InternalServiceKey, fileCfg.AIManager)
-	r.FileInt("importer.poll_interval", fileCfg.Importer.PollInterval, &cfg.Importer.PollInterval, settings.Min(1))
+	r.FileInt("importer.sweep_interval_seconds", fileCfg.Importer.SweepIntervalSeconds, &cfg.Importer.SweepIntervalSeconds, settings.Min(1))
+	if fileCfg.Importer.PollInterval != 0 {
+		cfg.Warnings = append(cfg.Warnings, r.File()+": importer.poll_interval is ignored: sources are imported when ResourceManager announces them, and the whole list is gone through every importer.sweep_interval_seconds (now "+sweepPlaceholder+" s); remove poll_interval, the next release refuses it")
+	}
 	r.FileInt("importer.js_exec_timeout_seconds", fileCfg.Importer.JSExecTimeoutSeconds, &cfg.Importer.JSExecTimeoutSeconds, settings.Min(1))
 	r.FileInt("heartbeat.interval_seconds", fileCfg.Heartbeat.IntervalSeconds, &cfg.Heartbeat.IntervalSeconds, settings.Min(1))
 	if fileCfg.Log.FilePath != "" {
@@ -267,7 +280,10 @@ func applyEnvOverrides(cfg *Config, r *settings.Reader) {
 		envService(cfg, svc.url, svc.prefix+"URL", svc.oldURL)
 		envService(cfg, svc.key, svc.prefix+"INTERNAL_SERVICE_KEY", svc.oldKey)
 	}
-	r.Int("SOURCEIMPORTER_POLL_INTERVAL", &cfg.Importer.PollInterval, settings.Min(1))
+	r.Int("SOURCEIMPORTER_SWEEP_INTERVAL_SECONDS", &cfg.Importer.SweepIntervalSeconds, settings.Min(1))
+	if os.Getenv("SOURCEIMPORTER_POLL_INTERVAL") != "" {
+		cfg.Warnings = append(cfg.Warnings, "SOURCEIMPORTER_POLL_INTERVAL is ignored: sources are imported when ResourceManager announces them, and the whole list is gone through every SOURCEIMPORTER_SWEEP_INTERVAL_SECONDS (now "+sweepPlaceholder+" s); remove the variable, the next release no longer reads it")
+	}
 	r.Int("SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS", &cfg.Importer.JSExecTimeoutSeconds, settings.Min(1), settings.ZeroMeansOff())
 	r.Int("SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS", &cfg.Heartbeat.IntervalSeconds, settings.Min(1))
 	if logPath := os.Getenv("SOURCEIMPORTER_LOG_FILE"); logPath != "" {
@@ -295,6 +311,10 @@ func envService(cfg *Config, dst *string, name, oldName string) {
 		*dst = value
 	}
 }
+
+// sweepPlaceholder stands for the sweep interval in a warning written before
+// the interval is final.
+const sweepPlaceholder = "{sweep}"
 
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {

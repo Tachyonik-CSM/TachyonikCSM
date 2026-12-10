@@ -23,7 +23,7 @@
 // as AssetManager deduplicates records.
 //
 // Each request is used once, by the next pass, so a resource that cannot be
-// imported is tried again when something changed rather than on every poll.
+// imported is tried again when something changed rather than on every sweep.
 
 package importer
 
@@ -31,7 +31,7 @@ import "sync"
 
 // Revisit collects the rule watcher's requests for the next pass. The zero
 // value is ready to use, and safe for concurrent use: the watcher's callbacks
-// write it while the poll loop reads it.
+// write it while the worker's sweep reads it.
 type Revisit struct {
 	mu          sync.Mutex
 	parked      bool
@@ -43,6 +43,26 @@ type Revisit struct {
 	// Left half way by an earlier run, for the import pass and the re-import
 	// pass (Started).
 	interruptedImports, interruptedReImports bool
+	// notify asks for a sweep after a rule change (setNotify).
+	notify func()
+}
+
+// setNotify sets what RuleChanged and RulesReloaded call once their request
+// is recorded: the worker's sweep request.
+func (r *Revisit) setNotify(fn func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.notify = fn
+}
+
+// notified calls the notify function outside the lock.
+func (r *Revisit) notified() {
+	r.mu.Lock()
+	fn := r.notify
+	r.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // Started asks the first passes after startup to take up the resources an
@@ -60,6 +80,7 @@ func (r *Revisit) Started() {
 // that was deleted, whose type is no longer known — revisits only the parked
 // ones.
 func (r *Revisit) RuleChanged(sourceType string) {
+	defer r.notified()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.parked = true
@@ -79,6 +100,7 @@ func (r *Revisit) RuleChanged(sourceType string) {
 // routine, and every failed import: after a full reload any routine may have
 // changed.
 func (r *Revisit) RulesReloaded() {
+	defer r.notified()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.parked = true

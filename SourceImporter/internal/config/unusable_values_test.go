@@ -16,9 +16,9 @@ import (
 
 func TestAnUnusableEnvironmentValueStopsTheService(t *testing.T) {
 	for _, c := range []struct{ env, value string }{
-		{"SOURCEIMPORTER_POLL_INTERVAL", "abc"},
-		{"SOURCEIMPORTER_POLL_INTERVAL", "0"},
-		{"SOURCEIMPORTER_POLL_INTERVAL", "5s"},
+		{"SOURCEIMPORTER_SWEEP_INTERVAL_SECONDS", "abc"},
+		{"SOURCEIMPORTER_SWEEP_INTERVAL_SECONDS", "0"},
+		{"SOURCEIMPORTER_SWEEP_INTERVAL_SECONDS", "5s"},
 		{"SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS", "-1"},
 		{"SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS", "30s"},
 		{"SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS", "-10"},
@@ -39,13 +39,13 @@ func TestAnUnusableEnvironmentValueStopsTheService(t *testing.T) {
 
 func TestTheAcceptedSpellingsLoad(t *testing.T) {
 	withConfig(t, "")
-	t.Setenv("SOURCEIMPORTER_POLL_INTERVAL", " 7 ")
+	t.Setenv("SOURCEIMPORTER_SWEEP_INTERVAL_SECONDS", " 7 ")
 	t.Setenv("SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS", "")
 	t.Setenv("SOURCEIMPORTER_LOG_TO_CONSOLE", "FALSE")
 	t.Setenv("SOURCEIMPORTER_LOG_TO_FILE", "1")
 	t.Setenv("SOURCEIMPORTER_LOG_LEVEL", "debug")
 	cfg := mustLoad(t)
-	if cfg.Importer.PollInterval != 7 || cfg.Heartbeat.IntervalSeconds != 10 ||
+	if cfg.Importer.SweepIntervalSeconds != 7 || cfg.Heartbeat.IntervalSeconds != 10 ||
 		cfg.Log.ToConsole || !cfg.Log.ToFile || cfg.Log.Level != "DEBUG" {
 		t.Errorf("config = %+v %+v %+v", cfg.Importer, cfg.Heartbeat, cfg.Log)
 	}
@@ -53,7 +53,7 @@ func TestTheAcceptedSpellingsLoad(t *testing.T) {
 
 func TestAnUnusableFileValueStopsTheService(t *testing.T) {
 	for _, c := range []struct{ content, key string }{
-		{"importer:\n  poll_interval: -5\n", "importer.poll_interval"},
+		{"importer:\n  sweep_interval_seconds: -5\n", "importer.sweep_interval_seconds"},
 		{"importer:\n  js_exec_timeout_seconds: -1\n", "importer.js_exec_timeout_seconds"},
 		{"heartbeat:\n  interval_seconds: -10\n", "heartbeat.interval_seconds"},
 		{"log:\n  level: verbose\n", "log.level"},
@@ -73,14 +73,14 @@ func TestAnUnusableFileValueStopsTheService(t *testing.T) {
 }
 
 func TestEveryFaultIsReportedAtOnce(t *testing.T) {
-	withConfig(t, "importer:\n  poll_interval: -5\n")
+	withConfig(t, "importer:\n  sweep_interval_seconds: -5\n")
 	t.Setenv("SOURCEIMPORTER_LOG_TO_FILE", "yes")
 	t.Setenv("SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS", "x")
 	_, err := Load()
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	for _, s := range []string{"importer.poll_interval", "SOURCEIMPORTER_LOG_TO_FILE", "SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS"} {
+	for _, s := range []string{"importer.sweep_interval_seconds", "SOURCEIMPORTER_LOG_TO_FILE", "SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS"} {
 		if !strings.Contains(err.Error(), s) {
 			t.Errorf("%s missing from %v", s, err)
 		}

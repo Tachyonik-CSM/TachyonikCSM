@@ -9,7 +9,7 @@ heartbeat, the version and the log.
 
 **SI-OPS-01** Every setting MUST have a default that runs a local development
 installation, except the internal service keys, which have none: the service
-URLs on `localhost` with their usual ports, `poll_interval` 5 seconds,
+URLs on `localhost` with their usual ports, `sweep_interval_seconds` 300,
 `heartbeat.interval_seconds` 10, and logging at INFO to the console and to
 `./sourceimporter.log`.
 *Reason: a developer starts the daemon without writing a file first. A key
@@ -32,7 +32,7 @@ daemon would run on a default nobody chose. As SA-OPS-04.*
 **SI-OPS-04** A setting whose value SourceImporter cannot use MUST stop the
 daemon at startup, with exit code 1 and an error listing every such setting
 and what it takes, whether it comes from the file or a variable:
-- `poll_interval`, the heartbeat interval and `js_exec_timeout_seconds`: a
+- `sweep_interval_seconds`, the heartbeat interval and `js_exec_timeout_seconds`: a
   whole number of seconds above 0 (the last one `0` too, from the environment
   only, SI-OPS-15);
 - `log.to_console`, `log.to_file`: `true`, `false`, `1` or `0`, in any case;
@@ -87,15 +87,25 @@ variables MUST NOT be read.
 `ai_manager:`, and strict configuration would otherwise stop every
 installation at the upgrade. As SA-OPS-20.*
 
+**SI-OPS-17** `importer.poll_interval` and `SOURCEIMPORTER_POLL_INTERVAL` MUST
+be accepted for one release, their value ignored, with a warning at startup
+naming `sweep_interval_seconds` and the interval in effect. The release after,
+the key MUST be refused as unknown (SI-OPS-03) and the variable MUST NOT be
+read.
+*Reason: every installed configuration carries `poll_interval: 5` from the
+template. Refusing it would stop every installation at the upgrade; reading it
+as the sweep interval would keep the five-second listing this change removes
+(decided 2026-12-10, IMP question 1; as SA-OPS-18).*
+
 **SI-OPS-07** Which AI generates routines, and with which system prompt, MUST
 NOT be configuration of this module: they are read from AIManager (SI-GEN-04).
 *Reason: they are set by an administrator in the WebUI and change at run time.
 As SA-OPS-05.*
 
 **SI-OPS-08** At startup, SourceImporter MUST log its version and the
-effective settings: the URLs of the services it uses, the poll interval and
+effective settings: the URLs of the services it uses, the sweep interval and
 the logging, and the warnings about settings read under an old name
-(SI-OPS-16). Secrets MUST NOT be logged (SI-SEC-02).
+(SI-OPS-16) or no longer used (SI-OPS-17). Secrets MUST NOT be logged (SI-SEC-02).
 *Reason: a wrong URL is the usual fault, and the log is where an operator
 looks first.*
 
@@ -109,21 +119,22 @@ looks first.*
 4. read the record schemas (SI-IF-06);
 5. connect to AIManager for setting, catalogue and rule changes;
 6. start the heartbeat (SI-OPS-10);
-7. start the passes (SI-IMP-01).
+7. connect to ResourceManager for the sources announced as waiting
+   (SI-IF-13), and start the worker with its first sweep (SI-IMP-21).
 
 A service that cannot be reached MUST NOT stop the daemon: it MUST be logged,
 and its connection retried until it succeeds. On SIGINT or SIGTERM,
 SourceImporter MUST finish the source it is importing or re-importing, close
-its connections and exit. A further source of the current pass, the
-re-import pass after it, and another pass MUST NOT start after the signal;
-the sources left are selected again at the next start. A generation in
+its connections and exit. A further source, and a sweep, MUST NOT start after
+the signal; the queue is dropped (SI-IMP-22), and the sources left are
+selected again by the next start's sweep. A generation in
 progress is not waited for; its request is cleared at the next start
 (SI-GEN-02).
 *Reason: the platform's services start in any order, and restart
 independently. A daemon that gives up because AIManager was a second late
 must be restarted by hand. The source being imported is finished, so a stop
 leaves none half way (a crash still can; the next start takes it up,
-SI-IMP-20); but a whole pass of many sources, at up to 30 seconds of routine
+SI-IMP-20); but a queue of many sources, at up to 30 seconds of routine
 each (SI-SEC-08), takes longer than a container is given to stop (decided
 2026-12-10, OPS question 2). An AI call takes minutes. As SA-OPS-07 and
 SA-OPS-09.*

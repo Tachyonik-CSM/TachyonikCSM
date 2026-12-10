@@ -141,7 +141,7 @@ acts by calling the managers.
 
 | Service | How | For |
 |---|---|---|
-| **ResourceManager** | none: SourceImporter lists the sources every `poll_interval` (SI-IMP-01; IMP question 1) | the sources to import, re-import and test |
+| **ResourceManager** | WebSocket: a source created or updated with status `Analysed` (SI-IF-13); and a sweep of the whole list at startup, on every reconnect, after a rule change and every `sweep_interval_seconds` (SI-IMP-21) | the sources to import, re-import and test |
 | **AIManager** | WebSocket: import rule created, changed or deleted; a feed imported; the module's AI setting changed; the API catalogue updated | the rules, routines, generation requests, the AI to generate with, the record schemas |
 
 ### Whom SourceImporter calls

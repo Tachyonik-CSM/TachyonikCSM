@@ -9,6 +9,7 @@
 package rscmanager
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -96,6 +97,23 @@ func (c *Client) ListAllSources() ([]Source, error) {
 	}
 	return listResp.Sources, nil
 }
+
+// GetSource reads one source; ErrNotFound when it no longer exists. The
+// worker reads a queued source again before importing it (SI-IMP-21).
+func (c *Client) GetSource(id int64) (*Source, error) {
+	var source Source
+	if err := c.rc.JSON("GET", fmt.Sprintf("/api/sources/%d", id), nil, &source, http.StatusOK); err != nil {
+		var statusErr *restclient.StatusError
+		if errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusNotFound {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	return &source, nil
+}
+
+// ErrNotFound is GetSource's answer for a source that no longer exists.
+var ErrNotFound = errors.New("source not found")
 
 // UpdateSource updates an source's type and status via the ResourceManager API
 func (c *Client) UpdateSource(id int64, sourceType, status string, importNotes *string, importerVersion *string) (*Source, error) {
