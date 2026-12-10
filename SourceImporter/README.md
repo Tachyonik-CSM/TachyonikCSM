@@ -155,7 +155,7 @@ See `config.yaml.example` for a copy-ready file with every option and its
 default. In outline:
 
 ```yaml
-rscmanager:                            # sources are read from here
+resourcemanager:                       # sources are read from here
   url: http://localhost:8080
   internal_service_key: ""
 
@@ -167,7 +167,7 @@ systemmanager:                         # logs and the liveness heartbeat
   url: http://localhost:8083
   internal_service_key: ""
 
-ai_manager:                            # AI provider + system prompt, read at runtime
+aimanager:                             # AI provider + system prompt, read at runtime
   url: http://localhost:8085
   internal_service_key: ""
 
@@ -195,14 +195,14 @@ Environment variables override configuration file values:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `SOURCEIMPORTER_CONFIG` | Path to config file | `./config.yaml` |
-| `RESOURCEMANAGER_URL` | ResourceManager base URL | `http://localhost:8080` |
-| `RESOURCEMANAGER_INTERNAL_SERVICE_KEY` | ResourceManager service key | — |
-| `ASSETMANAGER_URL` | AssetManager base URL | `http://localhost:8081` |
-| `ASSETMANAGER_INTERNAL_SERVICE_KEY` | AssetManager service key | — |
-| `SYSTEMMANAGER_URL` | SystemManager base URL | `http://localhost:8083` |
-| `SYSTEMMANAGER_INTERNAL_SERVICE_KEY` | SystemManager service key | — |
-| `SOURCEIMPORTER_AI_MANAGER_URL` | AIManager base URL | `http://localhost:8085` |
-| `AIMANAGER_INTERNAL_SERVICE_KEY` | AIManager service key | — |
+| `SOURCEIMPORTER_RESOURCEMANAGER_URL` | ResourceManager base URL | `http://localhost:8080` |
+| `SOURCEIMPORTER_RESOURCEMANAGER_INTERNAL_SERVICE_KEY` | ResourceManager service key | — |
+| `SOURCEIMPORTER_ASSETMANAGER_URL` | AssetManager base URL | `http://localhost:8081` |
+| `SOURCEIMPORTER_ASSETMANAGER_INTERNAL_SERVICE_KEY` | AssetManager service key | — |
+| `SOURCEIMPORTER_SYSTEMMANAGER_URL` | SystemManager base URL | `http://localhost:8083` |
+| `SOURCEIMPORTER_SYSTEMMANAGER_INTERNAL_SERVICE_KEY` | SystemManager service key | — |
+| `SOURCEIMPORTER_AIMANAGER_URL` | AIManager base URL | `http://localhost:8085` |
+| `SOURCEIMPORTER_AIMANAGER_INTERNAL_SERVICE_KEY` | AIManager service key | — |
 | `SOURCEIMPORTER_POLL_INTERVAL` | Seconds between polls for new sources, a whole number above 0 | `5` |
 | `SOURCEIMPORTER_JS_EXEC_TIMEOUT_SECONDS` | Seconds one call into an import routine may run before it is interrupted and that source fails, a whole number above 0; `0` switches the budget off (only here: in the file a `0` means the default) | `30` |
 | `SOURCEIMPORTER_HEARTBEAT_INTERVAL_SECONDS` | Liveness heartbeat interval, in whole seconds above 0 | `10` |
@@ -219,6 +219,24 @@ negative interval is refused. Before 2026-11-18 such values were dropped
 without a word — `SOURCEIMPORTER_LOG_TO_FILE=yes` even switched the file log
 off, and `SOURCEIMPORTER_POLL_INTERVAL=5s` read as 5 — so check a deployment's
 variables when upgrading.
+
+#### Names before 2026-12-10
+
+The services' settings follow AssetManager's layout since 2026-12-10
+(SI-OPS-06). For this release the old names are still read, each with a
+warning at startup naming its replacement; when the old and the new name are
+both set, the new one is used and the old one is ignored with a warning. The
+next release refuses the old sections as unknown keys and no longer reads the
+old variables, so rename them when upgrading:
+
+| Before | Now |
+|--------|-----|
+| section `rscmanager:` | `resourcemanager:` |
+| section `ai_manager:` | `aimanager:` |
+| `RESOURCEMANAGER_URL`, `RESOURCEMANAGER_INTERNAL_SERVICE_KEY` | `SOURCEIMPORTER_RESOURCEMANAGER_URL`, `…_INTERNAL_SERVICE_KEY` |
+| `ASSETMANAGER_URL`, `ASSETMANAGER_INTERNAL_SERVICE_KEY` | `SOURCEIMPORTER_ASSETMANAGER_URL`, `…_INTERNAL_SERVICE_KEY` |
+| `SYSTEMMANAGER_URL`, `SYSTEMMANAGER_INTERNAL_SERVICE_KEY` | `SOURCEIMPORTER_SYSTEMMANAGER_URL`, `…_INTERNAL_SERVICE_KEY` |
+| `SOURCEIMPORTER_AI_MANAGER_URL`, `AIMANAGER_INTERNAL_SERVICE_KEY` | `SOURCEIMPORTER_AIMANAGER_URL`, `…_INTERNAL_SERVICE_KEY` |
 
 `RESOURCEMANAGER_DB_PATH` and `ASSETMANAGER_DB_PATH` no longer exist. They are
 left over in some older configs, from before the daemon reached both services

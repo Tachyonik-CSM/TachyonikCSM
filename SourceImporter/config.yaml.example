@@ -15,10 +15,18 @@
 # Every value below is optional — omitting a key leaves the default shown in
 # its comment. The internal service keys are the exception: without them the
 # daemon cannot authenticate to the other services.
+#
+# Each service's section is overridden by SOURCEIMPORTER_<SERVICE>_URL and
+# SOURCEIMPORTER_<SERVICE>_INTERNAL_SERVICE_KEY, <SERVICE> being
+# RESOURCEMANAGER, ASSETMANAGER, SYSTEMMANAGER or AIMANAGER. The names before
+# 2026-12-10 — sections rscmanager: and ai_manager:, and the variables without
+# the SOURCEIMPORTER_ prefix (RESOURCEMANAGER_URL, …, SOURCEIMPORTER_AI_MANAGER_URL,
+# AIMANAGER_INTERNAL_SERVICE_KEY) — are still read for this release, with a
+# warning at startup; the next release refuses them.
 
 # Sources are retrieved from ResourceManager. That is its only purpose here;
 # no data is sent back.
-rscmanager:
+resourcemanager:
   url: http://localhost:8080          # default: http://localhost:8080
   internal_service_key: ""            # required; no default
 
@@ -35,7 +43,7 @@ systemmanager:
 
 # The AI provider and system prompt for import routines are read from
 # AIManager at runtime; nothing about them is configured here.
-ai_manager:
+aimanager:
   url: http://localhost:8085          # default: http://localhost:8085
   internal_service_key: ""            # required; no default
 

@@ -331,6 +331,10 @@ func logStartupConfig(cfg *config.Config) {
 	logger.Infof("  Log to Console: %v", cfg.Log.ToConsole)
 	logger.Infof("  Log to File: %v", cfg.Log.ToFile)
 	logger.Infof("  Log Level: %s", cfg.Log.Level)
+	// Settings read under their names before 2026-12-10 (SI-OPS-16).
+	for _, w := range cfg.Warnings {
+		logger.Warnf("%s", w)
+	}
 }
 
 // requireConfig stops the daemon when something it cannot work without is
