@@ -417,12 +417,23 @@ func runDaemon(cfg *config.Config) {
 // Both passes are attempted on every tick, and an error in one does not skip
 // the other: a source that cannot be imported must not also stop re-imports
 // from being noticed.
+//
+// The signal is watched on its own goroutine, so it reaches a pass that is
+// running: the pass finishes the source it is on and takes no further one,
+// rather than the whole pass being waited for (SI-OPS-09).
 func runPollingLoop(cfg *config.Config, imp *importer.Importer) {
 	ticker := time.NewTicker(time.Duration(cfg.Importer.PollInterval) * time.Second)
 	defer ticker.Stop()
 
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+	stop := make(chan struct{})
+	go func() {
+		sig := <-sigChan
+		logger.Infof("Received signal: %v. Finishing the source being imported, then shutting down...", sig)
+		imp.Stop()
+		close(stop)
+	}()
 
 	logger.Infof("SourceImporter daemon is running. Checking every %d seconds...", cfg.Importer.PollInterval)
 
@@ -433,13 +444,17 @@ func runPollingLoop(cfg *config.Config, imp *importer.Importer) {
 			if err := imp.ProcessSources(); err != nil {
 				logger.Errorf("Error processing sources: %v", err)
 			}
+			if imp.Stopping() {
+				break
+			}
 			// Re-imports (status: Imported, outdated importer version).
 			if err := imp.ProcessReImports(); err != nil {
 				logger.Errorf("Error processing re-imports: %v", err)
 			}
 
-		case sig := <-sigChan:
-			logger.Infof("Received signal: %v. Shutting down...", sig)
+		case <-stop:
+		}
+		if imp.Stopping() {
 			logger.Info("Daemon stopped")
 			return
 		}

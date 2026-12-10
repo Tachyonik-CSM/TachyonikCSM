@@ -23,6 +23,7 @@ package importer
 import (
 	"encoding/json"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"tachyonik/lib/logger"
@@ -47,6 +48,35 @@ type Importer struct {
 	// revisit is filled by the daemon's rule-change paths with what the next
 	// ProcessSources should try again; see Revisit.
 	revisit *Revisit
+	// stopping is set by Stop: a pass finishes the source it is on and
+	// takes no further one (SI-OPS-09).
+	stopping atomic.Bool
+}
+
+// Stop asks the passes to finish the source they are on and take no further
+// one. A source already being imported is finished, so its records and its
+// status are written together; the others wait for the next start. Safe to
+// call from another goroutine (the daemon's signal handler).
+func (i *Importer) Stop() {
+	i.stopping.Store(true)
+}
+
+// Stopping reports whether Stop was called.
+func (i *Importer) Stopping() bool {
+	return i.stopping.Load()
+}
+
+// eachSource calls f for each source in turn until Stop is called: the source
+// f is on is finished, no further one is started (SI-OPS-09). It reports how
+// many sources it left.
+func (i *Importer) eachSource(sources []rscmanager.Source, f func(*rscmanager.Source)) int {
+	for n := range sources {
+		if i.Stopping() {
+			return len(sources) - n
+		}
+		f(&sources[n])
+	}
+	return 0
 }
 
 // New builds an Importer.
@@ -111,11 +141,12 @@ func (i *Importer) ProcessSources() error {
 		logger.Infof("  Source %d: %s (type: %s, user: %d)", source.ID, source.Filename, source.SourceType, source.UserID)
 	}
 
-	for _, source := range sources {
-		if err := i.processSource(&source); err != nil {
+	if left := i.eachSource(sources, func(source *rscmanager.Source) {
+		if err := i.processSource(source); err != nil {
 			logger.Errorf("Error processing source %d: %v", source.ID, err)
-			continue
 		}
+	}); left > 0 {
+		logger.Infof("Stopping: %d sources left for the next start", left)
 	}
 
 	return nil
@@ -285,11 +316,12 @@ func (i *Importer) ProcessReImports() error {
 
 	logger.Infof("Found %d sources that need re-importing due to newer importer versions...", len(sourcesToReImport))
 
-	for _, source := range sourcesToReImport {
-		if err := i.reImportSource(&source); err != nil {
+	if left := i.eachSource(sourcesToReImport, func(source *rscmanager.Source) {
+		if err := i.reImportSource(source); err != nil {
 			logger.Errorf("Error re-importing source %d: %v", source.ID, err)
-			continue
 		}
+	}); left > 0 {
+		logger.Infof("Stopping: %d sources left to re-import at the next start", left)
 	}
 
 	return nil

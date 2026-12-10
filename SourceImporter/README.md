@@ -247,9 +247,13 @@ The daemon will:
 
 ### Stopping the Daemon
 
-Send `SIGINT` (Ctrl+C) or `SIGTERM` to gracefully shutdown:
-- Current processing completes
-- Database connections are closed
+Send `SIGINT` (Ctrl+C) or `SIGTERM` to shut down gracefully (SI-OPS-09):
+- The source being imported or re-imported is finished, so its records and
+  its status are written together
+- No further source is started; the rest of the pass is picked up at the next
+  start
+- A routine generation in progress is not waited for; its request is cleared
+  at the next start
 - Log files are flushed and closed
 
 ### Running as a Background Service
