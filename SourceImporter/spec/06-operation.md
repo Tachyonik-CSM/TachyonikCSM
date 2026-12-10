@@ -121,9 +121,9 @@ progress is not waited for; its request is cleared at the next start
 (SI-GEN-02).
 *Reason: the platform's services start in any order, and restart
 independently. A daemon that gives up because AIManager was a second late
-must be restarted by hand. A source stopped between `Importing` and its
-outcome would stay there (IMP question 2), so the one being imported is
-finished; but a whole pass of many sources, at up to 30 seconds of routine
+must be restarted by hand. The source being imported is finished, so a stop
+leaves none half way (a crash still can; the next start takes it up,
+SI-IMP-20); but a whole pass of many sources, at up to 30 seconds of routine
 each (SI-SEC-08), takes longer than a container is given to stop (decided
 2026-12-10, OPS question 2). An AI call takes minutes. As SA-OPS-07 and
 SA-OPS-09.*

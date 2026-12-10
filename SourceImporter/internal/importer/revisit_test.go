@@ -161,3 +161,58 @@ func TestTheTwoPassesTakeTheirOwnRequests(t *testing.T) {
 		t.Errorf("re-imported %v after the import pass took its share, want [10 12]", got)
 	}
 }
+
+// SI-IMP-20: the first passes after startup take up what an earlier run left
+// half way — "Importing" imported again, "Re-importing" re-imported again,
+// even without a routine loaded — once; test sources never.
+var interruptedSources = []rscmanager.Source{
+	{ID: 20, Status: "Importing", SourceType: "Nmap XML Report"},
+	{ID: 21, Status: "Re-importing", SourceType: "Nmap XML Report"},
+	{ID: 22, Status: "Re-importing", SourceType: "Unknown CSV"},
+	{ID: 23, Status: "Importing", SourceType: "Nmap XML Report", TestRoutineID: int64Ptr(7)},
+	{ID: 24, Status: "Analysed", SourceType: "Nmap XML Report"},
+}
+
+func ids(list []rscmanager.Source) []int64 {
+	var out []int64
+	for _, s := range list {
+		out = append(out, s.ID)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+func TestStartupTakesUpInterruptedImports(t *testing.T) {
+	r := &Revisit{}
+	r.Started()
+	if got := ids(selectSources(interruptedSources, r.take())); !equal(got, []int64{20, 24}) {
+		t.Errorf("imported %v, want [20 24]", got)
+	}
+	if got := ids(selectSources(interruptedSources, r.take())); !equal(got, []int64{24}) {
+		t.Errorf("second pass imported %v, want [24]", got)
+	}
+}
+
+func TestStartupTakesUpInterruptedReImports(t *testing.T) {
+	r := &Revisit{}
+	r.Started()
+	r.take() // the import pass takes its share first
+	if got := ids(selectReImports(interruptedSources, r.takeReImports(), versionOf)); !equal(got, []int64{21, 22}) {
+		t.Errorf("re-imported %v, want [21 22]", got)
+	}
+	if got := ids(selectReImports(interruptedSources, r.takeReImports(), versionOf)); len(got) != 0 {
+		t.Errorf("second pass re-imported %v, want none", got)
+	}
+}
+
+// Without a start, a source in "Importing" is being imported by this run and
+// must not be taken again.
+func TestAnOrdinaryPassLeavesImportingAlone(t *testing.T) {
+	r := &Revisit{}
+	if got := ids(selectSources(interruptedSources, r.take())); !equal(got, []int64{24}) {
+		t.Errorf("imported %v, want [24]", got)
+	}
+	if got := ids(selectReImports(interruptedSources, r.takeReImports(), versionOf)); len(got) != 0 {
+		t.Errorf("re-imported %v, want none", got)
+	}
+}

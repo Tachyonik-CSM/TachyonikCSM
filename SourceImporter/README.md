@@ -270,6 +270,9 @@ Send `SIGINT` (Ctrl+C) or `SIGTERM` to shut down gracefully (SI-OPS-09):
   its status are written together
 - No further source is started; the rest of the pass is picked up at the next
   start
+- A source left in "Importing" or "Re-importing" — after a crash, say — is
+  imported or re-imported again by the first pass after the next start
+  (SI-IMP-20)
 - A routine generation in progress is not waited for; its request is cleared
   at the next start
 - Log files are flushed and closed

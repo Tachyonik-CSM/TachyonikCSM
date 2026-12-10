@@ -400,6 +400,9 @@ func runDaemon(cfg *config.Config) {
 	// aiImp may be nil if AI is unavailable; the Importer is nil-safe.
 	imp := importer.New(assetManagerClient, rscManagerClient, aiImp)
 	imp.SetRevisit(revisitImport)
+	// The sources an earlier run left half way, in "Importing" or
+	// "Re-importing", are taken up by the first passes (SI-IMP-20).
+	revisitImport.Started()
 	// Wire SystemManager audit-event client. Best-effort: nil-safe in Importer.
 	smClient := systemmanager.NewClient(cfg.SystemManager.URL, cfg.SystemManager.InternalServiceKey)
 	imp.SetAuditEmitter(smClient)

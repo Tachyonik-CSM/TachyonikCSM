@@ -17,6 +17,11 @@
 // takes its share of the requests separately (takeReImports), since it runs
 // after the import pass has taken its own.
 //
+// At startup, a resource an earlier run left in "Importing" or "Re-importing"
+// — stopped or crashed half way — is imported or re-imported again, once
+// (SI-IMP-20, Started): no other request selects it, and both are idempotent,
+// as AssetManager deduplicates records.
+//
 // Each request is used once, by the next pass, so a resource that cannot be
 // imported is tried again when something changed rather than on every poll.
 
@@ -35,6 +40,19 @@ type Revisit struct {
 	// For the re-import pass: failed re-imports of every type, or of these.
 	allReFailed   bool
 	reFailedTypes map[string]bool
+	// Left half way by an earlier run, for the import pass and the re-import
+	// pass (Started).
+	interruptedImports, interruptedReImports bool
+}
+
+// Started asks the first passes after startup to take up the resources an
+// earlier run left in "Importing" (imported again) and "Re-importing"
+// (re-imported again) (SI-IMP-20).
+func (r *Revisit) Started() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.interruptedImports = true
+	r.interruptedReImports = true
 }
 
 // RuleChanged asks the next pass to revisit resources parked without a
@@ -73,6 +91,8 @@ type revisitPlan struct {
 	parked      bool
 	allFailed   bool
 	failedTypes map[string]bool
+	// interrupted: take up the sources an earlier run left half way.
+	interrupted bool
 }
 
 // retriesFailed reports whether a failed import of sourceType is due a retry.
@@ -88,8 +108,8 @@ func (r *Revisit) take() revisitPlan {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	p := revisitPlan{parked: r.parked, allFailed: r.allFailed, failedTypes: r.failedTypes}
-	r.parked, r.allFailed, r.failedTypes = false, false, nil
+	p := revisitPlan{parked: r.parked, allFailed: r.allFailed, failedTypes: r.failedTypes, interrupted: r.interruptedImports}
+	r.parked, r.allFailed, r.failedTypes, r.interruptedImports = false, false, nil, false
 	return p
 }
 
@@ -102,7 +122,7 @@ func (r *Revisit) takeReImports() revisitPlan {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	p := revisitPlan{allFailed: r.allReFailed, failedTypes: r.reFailedTypes}
-	r.allReFailed, r.reFailedTypes = false, nil
+	p := revisitPlan{allFailed: r.allReFailed, failedTypes: r.reFailedTypes, interrupted: r.interruptedReImports}
+	r.allReFailed, r.reFailedTypes, r.interruptedReImports = false, nil, false
 	return p
 }

@@ -400,9 +400,10 @@ func (i *Importer) reImportSource(source *rscmanager.Source) error {
 
 // selectReImports picks the sources the re-import pass takes: one in
 // "Imported" whose importer version differs from its type's (SI-IMP-04), and
-// one in "Re-import failed" whose type the plan retries (SI-IMP-03). Both need
-// a routine loaded for the type (versionOf answers ""); test sources are
-// never re-imported.
+// one in "Re-import failed" whose type the plan retries (SI-IMP-03) — both
+// need a routine loaded for the type (versionOf answers "") — and, at the
+// first pass after startup, one an earlier run left in "Re-importing"
+// (SI-IMP-20). Test sources are never re-imported.
 func selectReImports(allSources []rscmanager.Source, revisit revisitPlan, versionOf func(sourceType string) string) []rscmanager.Source {
 	var out []rscmanager.Source
 	for _, source := range allSources {
@@ -417,6 +418,13 @@ func selectReImports(allSources []rscmanager.Source, revisit revisitPlan, versio
 			}
 		case "Re-import failed":
 			if revisit.retriesFailed(source.SourceType) && versionOf(source.SourceType) != "" {
+				out = append(out, source)
+			}
+		case "Re-importing":
+			// Left half way by an earlier run (SI-IMP-20). Taken whether or
+			// not a routine is loaded now: without one the re-import fails
+			// with the reason, and a rule change takes it up from there.
+			if revisit.interrupted {
 				out = append(out, source)
 			}
 		}
@@ -439,7 +447,9 @@ func selectSources(allSources []rscmanager.Source, revisit revisitPlan) []rscman
 		}
 		if source.Status == "Analysed" ||
 			(revisit.parked && source.Status == "No import routine") ||
-			(source.Status == "Import failed" && revisit.retriesFailed(source.SourceType)) {
+			(source.Status == "Import failed" && revisit.retriesFailed(source.SourceType)) ||
+			// Left half way by an earlier run (SI-IMP-20).
+			(revisit.interrupted && source.Status == "Importing") {
 			sources = append(sources, source)
 		}
 	}
