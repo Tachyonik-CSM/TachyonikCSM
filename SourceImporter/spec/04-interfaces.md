@@ -35,7 +35,7 @@ a global cannot hold state.*
 
 | Member | Meaning |
 |---|---|
-| `fileContent` | the source's text (SI-IMP-10): the whole file, the extracted text of a PDF, empty for a PDF without readable text |
+| `fileContent` | the source's text (SI-IMP-10): the whole file, the extracted text of a PDF, Word or Excel file (SI-IMP-10), empty for one without readable text |
 | `fileName` | the file's original name as ResourceManager sends it with the file, or `source_<id>` when it sends none |
 | `sourceType` | the source's type |
 | `sourceRef` | the source's name and id, `<name> (ID: <id>)`; for a test source `<name> (test)` |

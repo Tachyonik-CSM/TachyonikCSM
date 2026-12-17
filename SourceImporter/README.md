@@ -34,14 +34,20 @@ SourceImporter automatically processes the sources with status "Analysed" that R
 4. Creates the assets, vulnerabilities, detections and scan coverage it returns through AssetManager's API
 5. Updates the source's status to "Imported" or "Import failed" (or "No import routine")
 
-### Content handling (PDF)
+### Content handling (PDF, Word, Excel)
 
 Import routines receive the source's analyzable text as `ctx.fileContent` and
 its detected media type as `ctx.mimeType`. Text formats (XML/JSON/CSV/plain
 text) are passed through as-is with the existing `ctx.xml` / `ctx.json` /
-`ctx.csv` bindings; **PDFs are converted to plain text** first, so a routine can
-string-match a PDF's content the same way it would a text file (and branch on
-`ctx.mimeType === "application/pdf"`). Encrypted / scanned / malformed PDFs yield
+`ctx.csv` bindings; **PDFs, Word documents and Excel workbooks are converted to
+plain text** first, so a routine can string-match their content the same way it
+would a text file (and branch on `ctx.mimeType`). A Word document is one line per
+paragraph and one tab-separated line per table row; a workbook is one CSV block
+per sheet, each after a `=== Sheet n: name ===` line, with dates as ISO 8601.
+The full form is a contract kept import rules rely on, described in
+TachyonikLib's README ("Word and Excel as text"). For a workbook `ctx.csv` is
+not useful (its first row is the marker line); a routine splits
+`ctx.fileContent` at the markers. Encrypted / scanned / malformed documents yield
 empty text and are skipped gracefully.
 
 `ctx.fileDate` is when the source file was received (the source's creation
@@ -336,8 +342,8 @@ Analysed → Importing → Imported (success)
 The WebUI's import-routine test panel creates a transient "test source" tagged
 with a `testRoutineId` and `testModule` = "SourceImporter" (status "Analysed").
 The daemon runs **only** that routine — fetched fresh from AIManager, bypassing
-source-type rule matching — against the real file (including PDF text
-extraction), counts the assets/vulnerabilities/detections (and scan coverage
+source-type rule matching — against the real file (including PDF, Word and
+Excel text extraction), counts the assets/vulnerabilities/detections (and scan coverage
 rows) it *would* produce, and
 writes that summary as JSON into the source's import notes with status "Tested"
 (or an error message with status "Test failed"). It **never writes to

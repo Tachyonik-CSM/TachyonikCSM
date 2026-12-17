@@ -62,7 +62,7 @@ uploading them again.*
 **SI-PUR-04** SourceImporter MUST run a single routine against a test source
 when asked to, and report what it would create, without creating anything.
 *Reason: an administrator must be able to try a routine — also one that is not
-active yet — against a real file, PDF extraction included, before it reads
+active yet — against a real file, document text extraction included, before it reads
 every user's files.*
 
 **SI-PUR-05** SourceImporter MUST generate a routine for a rule when an
