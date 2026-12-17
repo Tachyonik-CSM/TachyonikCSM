@@ -22,7 +22,7 @@ replace tachyonik/lib => ../TachyonikLib
 | `aimwatcher` | Maintains one WebSocket connection to AIManager and dispatches analysis-rule changes, bulk feed imports, and module-AI-setting updates to caller-registered handlers, reconnecting automatically. |
 | `systemmanager` | Thin outbound client for reporting audit-trail events to SystemManager. Modules needing further endpoints embed this `Client` and add methods locally. |
 | `restclient` | The request mechanics every service client repeats: join a path onto the base URL, attach `X-Internal-Service-Key`, send, check the status, decode JSON. Leaves a client holding only its wire types and one line per endpoint. Redirects are never followed — Go strips `Authorization` across hosts but forwards custom headers verbatim, so a 302 would hand the service key to whatever host it names. A wrong status comes back as a typed `*StatusError`, so a caller can react to one code (a 404 becoming "not found") without matching on message text. It carries the reason the upstream gave — the `error` of the managers' `{"error": "…"}` body, or the first line of a plain-text one, cut to 300 characters — so a refusal reads `unexpected status code: 403: Host asset limit reached (25/25)` in a log or an audit entry rather than only the code. An endpoint with more than one shape of success names the others after the wanted status, e.g. `JSON("POST", "/api/assets", req, &out, http.StatusCreated, http.StatusOK)`. |
-| `textextract` | Turns a file or a retrieved web page into the text that analysis, import routines and prompts work on. Text formats pass through unchanged; a PDF's text layer is extracted; HTML is rendered as the text a visitor sees (scripts and styling dropped, block elements kept on separate lines) together with its resolved links, a helper that picks out an imprint/contact link, and the images the page offers as its own logo. Those are ranked:
+| `textextract` | Turns a file or a retrieved web page into the text that analysis, import routines and prompts work on. Text formats pass through unchanged; a PDF's text layer is extracted, and so is the text of a Word document (DOCX) or an Excel workbook (XLSX), in the form described under "Word and Excel as text" below; HTML is rendered as the text a visitor sees (scripts and styling dropped, block elements kept on separate lines) together with its resolved links, a helper that picks out an imprint/contact link, and the images the page offers as its own logo. Those are ranked:
   1. an image or inline `<svg>` in the site's home link or branding block (inline SVGs come back as markup, since they have no URL);
   2. the `apple-touch-icon`;
   3. "logo" images naming the site's domain;
@@ -78,9 +78,13 @@ The library enforces these itself, so a consumer cannot forget them:
   bodies at 32 KiB, so a hostile or misconfigured endpoint cannot exhaust memory
   through a response. An oversized body is an explicit error, not a truncated
   one — a decoder never sees half a document.
-- **PDF extraction is bounded at both ends.** `textextract.MaxInputBytes`
-  (64 MiB) rejects an oversized PDF before parsing and `MaxTextBytes` (32 MiB)
-  caps what one document may expand to. A PDF's text lives in Flate-compressed
+- **PDF, Word and Excel extraction is bounded at both ends.** `textextract.MaxInputBytes`
+  (64 MiB) rejects an oversized document before parsing and `MaxTextBytes` (32 MiB)
+  caps what one document may expand to. A Word or Excel file is a ZIP: only
+  the parts needed are opened, each through a 64 MiB limit whatever the ZIP's
+  directory claims, and a ZIP of more than 10,000 entries is not read.
+  `encoding/xml` neither loads external entities nor expands user-defined
+  ones. A PDF's text lives in Flate-compressed
   streams, so a small file can decompress to an arbitrarily large one, and the
   `recover()` around the parser does not help: Go cannot recover from an
   out-of-memory condition. Oversized input yields no text; over-long text is
@@ -172,3 +176,58 @@ consumer with `go build ./...` resolves this library from `../TachyonikLib`. For
 container builds the consumer's Dockerfile uses the repository root as the build
 context and copies both the service directory and `TachyonikLib/` before
 building.
+
+## Word and Excel as text
+
+`textextract.Analyze` gives the text of a Word document or an Excel workbook in
+the form below (docs/plans/office-documents-as-text.md). Analysis rules,
+import routines (including kept import rules) and the AI read it, so it is a
+contract: it only ever grows, and never changes the shape of what is there.
+`DetectMIME` recognises the two by their parts (`word/document.xml`,
+`xl/workbook.xml`); of only the start of such a file it says `application/zip`,
+which is why `NeedsWholeFile` tells a caller that read a prefix to fetch the
+whole file. `IsDocument` says whether a media type's text was extracted (PDF,
+Word, Excel) rather than taken from the bytes.
+
+**Word** (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`):
+
+- one line per paragraph, in document order, the paragraphs of text boxes
+  included (once);
+- a table row is one line, its cells separated by a tab; a cell's paragraphs
+  are joined by a space;
+- a tab in the text is a tab, a line break a line break;
+- tracked insertions are included, tracked deletions are not;
+- headers, footers, footnotes, comments and images are left out.
+
+**Excel** (`application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`):
+one CSV block per sheet, in workbook order, separated by a blank line:
+
+```
+=== Sheet 1: Hosts ===
+Hostname,IP address,OS,Last seen
+srv-01,10.0.0.5,Windows Server 2022,2026-11-30
+srv-02,10.0.0.6,"Debian 12, patched",2026-12-01
+
+=== Sheet 2: Lookup (hidden) ===
+...
+```
+
+- the marker line is written for every sheet, also when there is only one;
+  a hidden sheet is included, with ` (hidden)` in its marker;
+- comma-separated, RFC 4180 quoting;
+- cells keep their column, so an empty cell is an empty field; rows without
+  a value are not written;
+- shared and inline strings are resolved; a formula gives its cached result
+  (empty when there is none); booleans are `TRUE`/`FALSE`; errors as shown
+  (`#N/A`);
+- numbers as stored (`0.15`, not `15%`);
+- a cell with a date or time format becomes ISO 8601: `2026-12-01`,
+  `2026-12-01T14:30:00`, or `14:30:00` for a time alone. Date formats are the
+  built-in ones (14–22, 45–47) and custom ones with `d`, `m`, `y` or `h`
+  outside quotes, brackets and escapes; the 1904 date system is honoured;
+- a merged range's value is in its top-left cell only.
+
+A broken file has no text, with its Office media type; a password-protected
+one is not a ZIP and stays `application/octet-stream`. The old binary formats
+(`.doc`, `.xls`) and OpenDocument are not read.
+

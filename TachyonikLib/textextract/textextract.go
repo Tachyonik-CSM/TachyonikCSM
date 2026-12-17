@@ -4,13 +4,14 @@
 
 // Package textextract turns a raw uploaded file into the text that analysis and
 // import routines match against. For most formats (XML, JSON, CSV, plain text)
-// the bytes are already text and are returned as-is. PDFs are the exception:
-// their text lives in compressed content streams, so it is extracted here and
-// returned as plain text, letting the same string-matching routines work on
-// PDFs as on any text file.
+// the bytes are already text and are returned as-is. PDFs, Word documents and
+// Excel workbooks are the exception: their text lives in compressed streams or
+// ZIP parts, so it is extracted here and returned as plain text (office.go for
+// DOCX and XLSX), letting the same string-matching routines work on them as on
+// any text file.
 //
 // Extraction is best-effort and never fatal: an encrypted, scanned/image-only,
-// or malformed PDF yields empty text (and the caller's routines simply find no
+// or malformed PDF (or a broken Word or Excel file) yields empty text (and the caller's routines simply find no
 // match), never a panic or crash.
 //
 // Both ends of the extraction are bounded, because the input is a file someone
@@ -46,9 +47,10 @@ const (
 )
 
 // Analyze detects the media type of raw and returns the text a rule should
-// match against together with that media type. For PDFs the returned content is
-// the extracted text (empty if no text layer could be read); for every other
-// type the raw bytes are returned unchanged as a string.
+// match against together with that media type. For PDFs, Word documents and
+// Excel workbooks the returned content is the extracted text (empty if none
+// could be read); for every other type the raw bytes are returned unchanged
+// as a string. The bounds apply to those three alike.
 func Analyze(raw []byte) (content string, mimeType string) {
 	return analyze(raw, MaxInputBytes, MaxTextBytes)
 }
@@ -73,15 +75,32 @@ func analyze(raw []byte, maxInput, maxText int) (content string, mimeType string
 		}
 		return text, mimeType
 	}
+	if mimeType == MIMEDOCX || mimeType == MIMEXLSX {
+		if len(raw) > maxInput {
+			logger.Warnf("textextract: document of %d bytes exceeds the %d byte parse limit — treating it as having no text", len(raw), maxInput)
+			return "", mimeType
+		}
+		text, err := extractOffice(raw, mimeType, maxText)
+		if err != nil {
+			logger.Warnf("textextract: no text read from the %s file: %v", mimeType, err)
+			return "", mimeType
+		}
+		return text, mimeType
+	}
 	return string(raw), mimeType
 }
 
 // DetectMIME returns the media type of raw. PDFs are recognised by their magic
-// prefix; everything else is sniffed with the standard library's content
-// detector (which falls back to application/octet-stream).
+// prefix, Word documents and Excel workbooks by their parts (which needs the
+// whole file: of only its start, a ZIP stays application/zip; see
+// NeedsWholeFile); everything else is sniffed with the standard library's
+// content detector (which falls back to application/octet-stream).
 func DetectMIME(raw []byte) string {
 	if bytes.HasPrefix(raw, []byte("%PDF-")) {
 		return MIMEPDF
+	}
+	if t := officeType(raw); t != "" {
+		return t
 	}
 	n := len(raw)
 	if n > 512 {
