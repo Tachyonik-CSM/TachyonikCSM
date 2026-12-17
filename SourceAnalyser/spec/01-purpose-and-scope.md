@@ -29,7 +29,7 @@ the shared glossary once it exists.
 | **Routine** | The JavaScript generated from a rule. Held by AIManager with its version, model, checksum, status (`passed` or `failed`) and validation log. |
 | **Active routine** | The routine of a rule that runs. A rule has at most one. |
 | **Rule context** (`ctx`) | What a routine is given about one source: its filename, its content as text, its size and its media type (SA-IF-03). |
-| **Content window** | The leading bytes of a source that are downloaded and matched (`max_content_bytes`), or the whole of a PDF up to `max_pdf_bytes`. |
+| **Content window** | The leading bytes of a source that are downloaded and matched (`max_content_bytes`), or the whole of a PDF, Word or Excel file up to `max_pdf_bytes`. |
 | **Analyser version** | The version of the SourceAnalyser build, stamped on every source it has analysed. |
 | **Revisit** | Analysing again the sources left `Unsupported`, because the rules changed. |
 | **Test source** | A transient source the WebUI creates to try one routine against a real file. It names the routine (`testRoutineId`) and the module that runs it (`testModule`). |

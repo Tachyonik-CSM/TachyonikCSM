@@ -76,25 +76,29 @@ fails MUST NOT stop the others.
 ## 2. The content
 
 **SA-ANA-07** SourceAnalyser MUST download at most `max_content_bytes` of a
-source's content. When those bytes are a PDF that fills the window, it MUST
-download the PDF again, up to `max_pdf_bytes`. When that second download
-fails, the first window is used.
+source's content. When those bytes are a PDF or a ZIP file (which may be a
+Word document or an Excel workbook) that fills the window, it MUST download
+the file again, up to `max_pdf_bytes`. When that second download fails, the
+first window is used.
 *Reason: identifying a text format needs its beginning, and a bounded window
 bounds memory and time. A PDF's text lives in compressed streams spread over
-the file, so its beginning says nothing.*
+the file, and a ZIP's directory sits at its end, so their beginning says
+nothing. The setting keeps its name from when it bounded PDFs only.*
 
 **SA-ANA-08** The content MUST be turned into the text routines match against:
-the extracted text of a PDF, and the bytes unchanged for every other format.
-Its media type MUST be detected from the bytes (`application/pdf` for a PDF)
-and handed to the routines with it.
-*Reason: string matching cannot see into a PDF's streams. The media type lets
-a rule tell a PDF report from the same report as text. Extraction is
-TachyonikLib's `textextract`.*
+the extracted text of a PDF, of a Word document (DOCX) and of an Excel
+workbook (XLSX), and the bytes unchanged for every other format. Its media
+type MUST be detected from the bytes (`application/pdf` for a PDF, the Office
+Open XML types for Word and Excel) and handed to the routines with it.
+*Reason: string matching cannot see into a PDF's streams or a ZIP's parts.
+The media type lets a rule tell a PDF report from the same report as text.
+Extraction is TachyonikLib's `textextract`; the text form of Word and Excel is
+described in its README ("Word and Excel as text").*
 
-**SA-ANA-09** A PDF whose text cannot be read — encrypted, scanned without a
-text layer, malformed, or too large to parse — MUST be handed to the routines
-with empty text and its media type, and MUST NOT stop the daemon. The text of
-one PDF MUST be bounded.
+**SA-ANA-09** A PDF, Word or Excel file whose text cannot be read — encrypted,
+scanned without a text layer, malformed, or too large to parse — MUST be
+handed to the routines with empty text and its media type, and MUST NOT stop
+the daemon. The text of one document MUST be bounded.
 *Reason: an unreadable PDF is a source no rule recognises, not a fault. A
 small PDF can decompress to an unbounded text ("PDF bomb"), and running out of
 memory cannot be recovered from.*

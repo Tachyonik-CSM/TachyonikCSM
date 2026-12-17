@@ -43,7 +43,7 @@ SourceAnalyser analyses a source as soon as ResourceManager announces it as wait
 (status `Analysing`, over ResourceManager's WebSocket). For each one it:
 
 1. Downloads a bounded window of the file
-2. Converts it to matchable text (PDFs are extracted; text formats pass through)
+2. Converts it to matchable text (PDF, Word and Excel are extracted; text formats pass through)
 3. Runs the loaded analysis routines against it, in rule order
 4. Writes the resulting source type and status back to ResourceManager
 5. Emits an audit event to SystemManager
@@ -87,7 +87,7 @@ Managed via `go.mod`:
 
 | Dependency | Purpose |
 |------------|---------|
-| `tachyonik/lib` | Shared logger, heartbeat, AIManager watcher, SystemManager client, PDF text extraction (local `replace`) |
+| `tachyonik/lib` | Shared logger, heartbeat, AIManager watcher, SystemManager client, PDF, Word and Excel text extraction (local `replace`) |
 | `github.com/dop251/goja` | Embedded ES5.1 JavaScript runtime that executes analysis routines |
 | `gopkg.in/yaml.v3` | YAML configuration |
 
@@ -180,8 +180,8 @@ aimanager:
 analyzer:
   sweep_interval_seconds: 300  # seconds between sweeps of the whole source list
   js_exec_timeout_seconds: 5  # max seconds one JS analysis routine may run (above 0)
-  max_content_bytes: 65536  # bytes downloaded/matched for a non-PDF source
-  max_pdf_bytes: 33554432  # max bytes of a PDF fetched for text extraction (32 MiB)
+  max_content_bytes: 65536  # bytes downloaded/matched for a text source
+  max_pdf_bytes: 33554432  # max bytes of a PDF, Word or Excel file fetched for text extraction (32 MiB)
 
 # Liveness signal sent to SystemManager.
 heartbeat:
@@ -213,8 +213,8 @@ Environment variables override configuration file values:
 | `SOURCEANALYSER_SWEEP_INTERVAL_SECONDS` | Seconds between sweeps of the whole source list, the safety net behind ResourceManager's messages; whole seconds above 0 | `300` |
 | `SOURCEANALYSER_POLL_INTERVAL` | **Ignored** since 2026-11-20, with a warning at startup; remove it | — |
 | `SOURCEANALYSER_JS_EXEC_TIMEOUT_SECONDS` | Max seconds a single JS analysis routine may run before being interrupted (guards against infinite loops / catastrophic regex in AI/feed-sourced routines), in whole seconds above 0; `0` switches the guard off | `5` |
-| `SOURCEANALYSER_MAX_CONTENT_BYTES` | Bytes downloaded and matched for a non-PDF source (also the type-sniff read), a whole number above 0 | `65536` |
-| `SOURCEANALYSER_MAX_PDF_BYTES` | Max bytes of a PDF fetched for text extraction, a whole number above 0 | `33554432` |
+| `SOURCEANALYSER_MAX_CONTENT_BYTES` | Bytes downloaded and matched for a text source (also the type-sniff read), a whole number above 0 | `65536` |
+| `SOURCEANALYSER_MAX_PDF_BYTES` | Max bytes of a PDF, Word or Excel file fetched for text extraction, a whole number above 0 | `33554432` |
 | `SOURCEANALYSER_HEARTBEAT_INTERVAL_SECONDS` | Heartbeat interval, in whole seconds above 0 | `10` |
 | `SOURCEANALYSER_LOG_FILE` | Log file path | `./sourceanalyser.log` |
 | `SOURCEANALYSER_LOG_TO_CONSOLE` | Write logs to console (`true`, `false`, `1` or `0`, any case) | `true` |
@@ -438,12 +438,16 @@ Routines are machine-generated and unreviewed, so they run under two constraints
 
 ## Analysis Process
 
-### Content extraction (PDF)
+### Content extraction (PDF, Word, Excel)
 
 Before a source is evaluated, its bytes are turned into the text that rules match
-against. Text formats (XML, JSON, CSV, plain text) are used as-is; **PDFs are
-converted to plain text** (their text otherwise lives in compressed streams and
-would be invisible to string matching). The extracted text is exposed to rules
+against. Text formats (XML, JSON, CSV, plain text) are used as-is; **PDFs, Word
+documents (DOCX) and Excel workbooks (XLSX) are converted to plain text** (their
+text otherwise lives in compressed streams or ZIP parts and would be invisible to
+string matching). A Word document becomes one line per paragraph and one
+tab-separated line per table row; a workbook becomes one CSV block per sheet,
+each after a `=== Sheet n: name ===` line — the full form is in TachyonikLib's
+README, "Word and Excel as text". The extracted text is exposed to rules
 as `ctx.content`, and the detected media type as `ctx.mimeType` (e.g.
 `application/pdf`), so a rule can assert the file's type independently of its
 text — for example:
@@ -457,17 +461,20 @@ if (ctx.mimeType === "application/pdf"
 ```
 
 Extraction is best-effort: encrypted, scanned/image-only (no text layer), or
-malformed PDFs yield no text and fall through to **Unsupported** — they never
-crash the daemon. PDF text extraction is pure-Go (no external tools) and bounded
-by `max_pdf_bytes`.
+malformed documents yield no text and fall through to **Unsupported** — they never
+crash the daemon. Extraction is pure-Go (no external tools) and bounded by
+`max_pdf_bytes`. A Word or Excel file has the media type
+`application/vnd.openxmlformats-officedocument.wordprocessingml.document` or
+`…spreadsheetml.sheet`; any other ZIP file stays `application/zip` with its bytes.
 
 ### Processing Steps
 
 1. **List** — fetch all sources from ResourceManager
 2. **Select** — keep those with status `Analysing`, plus any qualifying for
    re-analysis (below); selected sources are moved to `Analysing`
-3. **Download** — fetch up to `max_content_bytes`. If the sniff shows a PDF that
-   filled the window, re-fetch the whole file up to `max_pdf_bytes`
+3. **Download** — fetch up to `max_content_bytes`. If the sniff shows a PDF or a
+   ZIP (possibly Word or Excel) that filled the window, re-fetch the whole file up
+   to `max_pdf_bytes`
 4. **Extract** — convert to matchable text and detect the media type
 5. **Classify** — run each loaded routine in rule order; the first match wins
 6. **Update** — write `{sourceType, status}` back to ResourceManager and emit an
@@ -611,11 +618,11 @@ regenerate the routine, or raise the budget if the rule is legitimately heavy.
   reconnects and rule changes)
 - **Sequential** — processes one source at a time
 - **Bounded I/O** — at most `max_content_bytes` per source (64 KiB by default);
-  a PDF that fills that window is re-fetched up to `max_pdf_bytes` (32 MiB)
+  a PDF or ZIP that fills that window is re-fetched up to `max_pdf_bytes` (32 MiB)
 - **Bounded execution** — every routine runs under `js_exec_timeout_seconds`
 
 Memory tracks the largest file being handled plus the goja VMs holding the loaded
-routines, so a deployment analysing large PDFs should size against `max_pdf_bytes`
+routines, so a deployment analysing large documents should size against `max_pdf_bytes`
 rather than assume a fixed footprint.
 
 ### Scaling Considerations

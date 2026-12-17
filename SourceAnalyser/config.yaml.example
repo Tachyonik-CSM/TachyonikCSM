@@ -60,11 +60,12 @@ analyzer:
                               # against infinite loops / catastrophic regex. Above 0;
                               # only SOURCEANALYSER_JS_EXEC_TIMEOUT_SECONDS=0 disables it.
                               # (default: 5) — Env: SOURCEANALYSER_JS_EXEC_TIMEOUT_SECONDS
-  max_content_bytes: 65536  # Bytes downloaded and matched for a non-PDF source (also the
+  max_content_bytes: 65536  # Bytes downloaded and matched for a text source (also the
                             # initial type-sniff read for any source). Above 0. (default: 65536)
                             # Env: SOURCEANALYSER_MAX_CONTENT_BYTES
-  max_pdf_bytes: 33554432  # Max bytes of a PDF fetched for text extraction, bounding memory
-                           # on very large PDFs. Above 0. (default: 33554432 = 32 MiB)
+  max_pdf_bytes: 33554432  # Max bytes of a document (PDF, Word, Excel) fetched whole for text
+                           # extraction, bounding memory on very large files. Above 0.
+                           # (default: 33554432 = 32 MiB)
                            # Env: SOURCEANALYSER_MAX_PDF_BYTES
 
 # Heartbeat controls the liveness signal sent to SystemManager. SystemManager applies

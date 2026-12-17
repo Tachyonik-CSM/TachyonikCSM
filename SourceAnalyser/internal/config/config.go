@@ -70,11 +70,13 @@ type AnalyzerConfig struct {
 	// against infinite loops / catastrophic regex in AI- or feed-sourced
 	// routines. 0 disables the guard (from the environment only).
 	JSExecTimeoutSeconds int
-	// MaxContentBytes bounds the bytes downloaded and matched for a non-PDF
+	// MaxContentBytes bounds the bytes downloaded and matched for a text
 	// source (and the initial sniff read for any source).
 	MaxContentBytes int64
-	// MaxPDFBytes bounds the full download of a PDF source before its text is
-	// extracted, guarding against memory exhaustion on very large PDFs.
+	// MaxPDFBytes bounds the full download of a document — a PDF, or a ZIP
+	// that may be a Word or Excel file — before its text is extracted,
+	// guarding against memory exhaustion on very large files. The name stays
+	// from when it bounded PDFs only (docs/plans/office-documents-as-text.md, D3).
 	MaxPDFBytes int64
 }
 

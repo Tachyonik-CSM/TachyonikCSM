@@ -33,6 +33,7 @@ type fakeRM struct {
 	patches    map[int64][]string // id → statuses written
 	download   chan struct{}      // when set, each file download waits for it
 	fileStatus int                // when set, each file download fails with it
+	content    []byte             // when set, the file served instead of plain text
 }
 
 func newFakeRM(t *testing.T, sources ...resourcemanager.Source) (*fakeRM, *resourcemanager.Client) {
@@ -77,6 +78,10 @@ func (f *fakeRM) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if f.fileStatus != 0 {
 			http.Error(w, `{"error":"file"}`, f.fileStatus)
+			return
+		}
+		if f.content != nil {
+			_, _ = w.Write(f.content)
 			return
 		}
 		_, _ = w.Write([]byte("plain text nobody recognises"))

@@ -331,19 +331,20 @@ func (a *Analyzer) processSource(source *resourcemanager.Source) error {
 		return a.updateSource(source.ID, "Error", "File Not Found")
 	}
 
-	// A PDF's text lives in compressed streams, so a prefix is not enough. When
-	// we sniff a PDF that filled the content window (i.e. may be truncated),
-	// re-download the whole file (capped) before extracting.
-	if textextract.DetectMIME(raw) == textextract.MIMEPDF && int64(len(raw)) >= maxContent {
+	// A PDF's text lives in compressed streams, and a Word or Excel file is a
+	// ZIP whose directory sits at its end, so a prefix is not enough. When we
+	// sniff one that filled the content window (i.e. may be truncated),
+	// re-download the whole file (capped by max_pdf_bytes) before extracting.
+	if textextract.NeedsWholeFile(raw) && int64(len(raw)) >= maxContent {
 		if full, _, derr := a.rscMgrClient.DownloadSourceFile(source.ID, a.config.Analyzer.MaxPDFBytes); derr != nil {
-			logger.Errorf("Failed to download full PDF for source %d: %v", source.ID, derr)
+			logger.Errorf("Failed to download the whole document for source %d: %v", source.ID, derr)
 		} else {
 			raw = full
 		}
 	}
 
-	// Convert to the text routines match against (extracted text for PDFs, raw
-	// bytes otherwise) and the detected media type.
+	// Convert to the text routines match against (extracted text for PDF,
+	// Word and Excel, raw bytes otherwise) and the detected media type.
 	content, mimeType := textextract.Analyze(raw)
 
 	// Build JS rule context
