@@ -147,6 +147,12 @@ func (i *Importer) processSourceWithAI(source *rscmanager.Source, rule *aimanage
 
 	// Execute AI import
 	importNotes, err := i.aiImporter.ImportSource(source)
+	// The records are created and stay, so the source is imported; its notes
+	// say the scan coverage is missing (SI-IMP-13).
+	if aiimporter.ImportedWithoutScanCoverage(importNotes, err) {
+		logger.Warnf("AI import of source %d without its scan coverage: %v", source.ID, err)
+		err = nil
+	}
 
 	if err != nil {
 		logger.Errorf("AI import failed for source %d: %v", source.ID, err)
@@ -292,6 +298,9 @@ func (i *Importer) reImportSource(source *rscmanager.Source) error {
 	if i.aiImporter != nil {
 		if rule := i.aiImporter.FindMatchingRule(source.SourceType); rule != nil {
 			if i.aiImporter.HasExecutor(rule.ID) {
+				// A scan coverage table that fails stays a failure here: the
+				// clean-up would remove the coverage of the last good import,
+				// which this run could not touch (SI-IMP-14).
 				importNotes, importErr = i.aiImporter.ImportSource(source)
 			} else {
 				importErr = fmt.Errorf("no code generated for rule %d (%s)", rule.ID, rule.Type)

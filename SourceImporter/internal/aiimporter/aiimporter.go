@@ -429,34 +429,14 @@ func (ai *AIImporter) ImportSource(source *rscmanager.Source) (string, error) {
 	logger.Infof("AI import results: %d assets (%d failed), %d vulns (%d failed), %d detections (%d failed)",
 		assetSuccess, assetFail, vulnSuccess, vulnFail, detSuccess, detFail)
 
-	// A scan coverage table goes to AssetManager as a whole: a network in it
-	// covers whichever host assets fall inside, which only AssetManager knows.
-	var coverageNote string
-	if len(result.ScanCoverage) > 0 {
-		entries := make([]assetmanager.ScanCoverageEntry, len(result.ScanCoverage))
-		for i, c := range result.ScanCoverage {
-			entries[i] = assetmanager.ScanCoverageEntry{Target: c.Target, IntervalDays: c.ScanCoverageIntervalDays, VerifiedAt: c.ScanCoverageVerifiedAt}
-		}
-		out, err := ai.assetManagerAPI.ApplyScanCoverage(source.ID, source.Filename, source.UserID, entries)
-		if err != nil {
-			return "", fmt.Errorf("the scan coverage of %d targets could not be applied: %w", len(entries), err)
-		}
-		logger.Infof("AI import scan coverage: %d targets, %d assets covered, %d created, %d hostnames skipped, %d ranges without a known host, %d invalid, %d refused by the limit",
-			len(entries), len(out.Covered), len(out.Created), out.Hostnames, out.Unmatched, out.Invalid, out.Refused)
-		coverageNote = fmt.Sprintf("; scan coverage of %d targets applied to %d assets (%d created", len(entries), len(out.Covered), len(out.Created))
-		for _, part := range []struct {
-			n    int
-			what string
-		}{{out.Hostnames, "hostnames skipped"}, {out.Unmatched, "ranges without a known host"}, {out.Invalid, "invalid"}, {out.Refused, "not created: host asset limit"}} {
-			if part.n > 0 {
-				coverageNote += fmt.Sprintf(", %d %s", part.n, part.what)
-			}
-		}
-		coverageNote += ")"
-	}
+	coverageNote, coverageFailure := ai.applyScanCoverage(source, result.ScanCoverage)
 
 	if assetSuccess == 0 && len(result.Assets) > 0 {
 		return "", fmt.Errorf("0 of %d assets imported. First error: %s", len(result.Assets), assetFails.summary())
+	}
+	// A table that was all the file held leaves nothing stored when it fails.
+	if coverageFailure != "" && assetSuccess+vulnSuccess+detSuccess == 0 {
+		return "", &ScanCoverageError{Failure: coverageFailure}
 	}
 
 	importNotes := fmt.Sprintf("Imported %d assets, %d vulnerabilities, %d detections%s (AI Importer, rule: %s v%s)",
@@ -470,8 +450,64 @@ func (ai *AIImporter) ImportSource(source *rscmanager.Source) (string, error) {
 			importNotes += fmt.Sprintf(". %d %s failed, first: %s", f.log.n, f.kind, f.log.summary())
 		}
 	}
+	if coverageFailure != "" {
+		importNotes += ". " + coverageFailure
+		return importNotes, &ScanCoverageError{Failure: coverageFailure}
+	}
 
 	return importNotes, nil
+}
+
+// ScanCoverageError says the scan coverage table could not be applied. When
+// ImportSource returns it with notes, the records were created and the notes
+// say so, with the failure: a first import is then Imported (SI-IMP-13). A
+// re-import is not, because its clean-up would remove the coverage of the last
+// good import, which this run could not touch (SI-IMP-14). Without notes,
+// the table was all there was, and nothing was stored.
+type ScanCoverageError struct {
+	Failure string
+}
+
+func (e *ScanCoverageError) Error() string { return e.Failure }
+
+// ImportedWithoutScanCoverage reports whether an ImportSource outcome is an
+// import whose records were created but whose scan coverage was not applied.
+func ImportedWithoutScanCoverage(notes string, err error) bool {
+	var coverage *ScanCoverageError
+	return notes != "" && errors.As(err, &coverage)
+}
+
+// applyScanCoverage sends a routine's scan coverage table to AssetManager as a
+// whole: a network in it covers whichever host assets fall inside, which only
+// AssetManager knows. It returns the note on what the coverage did, or, when
+// the request fails, the failure for the import notes. A failed table does not
+// fail the import: the records are created already and stay, so the source is
+// imported, and the notes say the coverage is missing (SI-IMP-13).
+func (ai *AIImporter) applyScanCoverage(source *rscmanager.Source, rows []jsruntime.ScanCoverageResult) (note, failure string) {
+	if len(rows) == 0 {
+		return "", ""
+	}
+	entries := make([]assetmanager.ScanCoverageEntry, len(rows))
+	for i, c := range rows {
+		entries[i] = assetmanager.ScanCoverageEntry{Target: c.Target, IntervalDays: c.ScanCoverageIntervalDays, VerifiedAt: c.ScanCoverageVerifiedAt}
+	}
+	out, err := ai.assetManagerAPI.ApplyScanCoverage(source.ID, source.Filename, source.UserID, entries)
+	if err != nil {
+		logger.Warnf("AI import of source %d: the scan coverage of %d targets could not be applied: %v", source.ID, len(entries), err)
+		return "", fmt.Sprintf("The scan coverage of %d targets could not be applied: %v", len(entries), err)
+	}
+	logger.Infof("AI import scan coverage: %d targets, %d assets covered, %d created, %d hostnames skipped, %d ranges without a known host, %d invalid, %d refused by the limit",
+		len(entries), len(out.Covered), len(out.Created), out.Hostnames, out.Unmatched, out.Invalid, out.Refused)
+	note = fmt.Sprintf("; scan coverage of %d targets applied to %d assets (%d created", len(entries), len(out.Covered), len(out.Created))
+	for _, part := range []struct {
+		n    int
+		what string
+	}{{out.Hostnames, "hostnames skipped"}, {out.Unmatched, "ranges without a known host"}, {out.Invalid, "invalid"}, {out.Refused, "not created: host asset limit"}} {
+		if part.n > 0 {
+			note += fmt.Sprintf(", %d %s", part.n, part.what)
+		}
+	}
+	return note + ")", ""
 }
 
 // failureLog keeps the first failure of a kind and counts the rest.

@@ -65,7 +65,12 @@ which matches them against the user's host assets: a routine cannot see those,
 and a network covers whichever hosts fall inside it. None of it counts as a
 sighting of a host. The import notes say how many assets were covered and
 created, and how many rows were skipped (hostnames, ranges without a known host,
-invalid rows, the host asset limit).
+invalid rows, the host asset limit). When AssetManager does not take the table,
+the import is still "Imported", because its assets, vulnerabilities and
+detections are created and stay, and the notes say the coverage could not be
+applied. It is "Import failed" only when the table was all the file held. A
+re-import whose table fails is "Re-import failed" and removes nothing, so the
+last good import's coverage stays.
 
 ## Building
 
