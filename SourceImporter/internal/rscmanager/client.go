@@ -9,6 +9,7 @@
 package rscmanager
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -65,10 +66,30 @@ type Source struct {
 	// TestRoutineID marks a transient routine-test source. TestModule names the
 	// daemon that runs the test: normal imports never touch a test source; only
 	// a "SourceImporter" test source is dry-run by this daemon (no data written).
-	TestRoutineID *int64    `json:"testRoutineId,omitempty"`
-	TestModule    *string   `json:"testModule,omitempty"`
-	CreatedAt     time.Time `json:"createdAt"`
-	ModifiedAt    time.Time `json:"modifiedAt"`
+	TestRoutineID *int64  `json:"testRoutineId,omitempty"`
+	TestModule    *string `json:"testModule,omitempty"`
+	// TestResult "records" asks for the routine's records as the test's
+	// result file (SI-IMP-16; Import with AI).
+	TestResult *string   `json:"testResult,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+	ModifiedAt time.Time `json:"modifiedAt"`
+}
+
+// WantsRecords reports whether a test source asks for its routine's records
+// as its result file.
+func (s *Source) WantsRecords() bool {
+	return s.TestResult != nil && *s.TestResult == "records"
+}
+
+// PutTestResult stores a test's result file: the routine's records, already
+// encoded as JSON (SI-IMP-16).
+func (c *Client) PutTestResult(id int64, result json.RawMessage) error {
+	resp, err := c.rc.Request("PUT", fmt.Sprintf("/api/internal/sources/%d/test-result", id), result, http.StatusNoContent)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
 }
 
 // IsImporterTest reports whether this source is a test source that SourceImporter

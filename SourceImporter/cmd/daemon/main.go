@@ -29,6 +29,7 @@ import (
 	"tachyonik/lib/aimwatcher"
 	"tachyonik/lib/heartbeat"
 	"tachyonik/lib/logger"
+	"tachyonik/lib/outputschema"
 	"tachyonik/lib/reload"
 	"tachyonik/lib/systemmanager"
 	"tachyonik/sourceimporter/internal/aiimporter"
@@ -38,7 +39,6 @@ import (
 	"tachyonik/sourceimporter/internal/config"
 	"tachyonik/sourceimporter/internal/importer"
 	"tachyonik/sourceimporter/internal/importrulewatcher"
-	"tachyonik/sourceimporter/internal/outputschema"
 	"tachyonik/sourceimporter/internal/rscmanager"
 	"tachyonik/sourceimporter/internal/version"
 )
@@ -198,7 +198,7 @@ func setupAIImporter(cfg *config.Config, rscManagerClient *rscmanager.Client, ai
 	}
 
 	// AssetManager's document from the platform API catalogue: the schemas
-	// of the records a routine returns (internal/outputschema), which a
+	// of the records a routine returns (TachyonikLib outputschema), which a
 	// generation and the import log need.
 	loadOutputSchemas := func() { loadOutputSchemas(aiMgrClient, aiImp.OutputSchemas()) }
 	loadOutputSchemas()
@@ -251,7 +251,10 @@ func setupAIImporter(cfg *config.Config, rscManagerClient *rscmanager.Client, ai
 	// every (re)connect as well, which loads what a connection that was down
 	// has missed, and the rules a startup without AIManager could not load.
 	irw, err := importrulewatcher.New(cfg.AIManager.URL, cfg.AIManager.InternalServiceKey, func(event importrulewatcher.RuleChangeEvent) {
-		aiImp.HandleRuleChange(event)
+		if !aiImp.HandleRuleChange(event) {
+			// A temporary rule (Import with AI): nothing to revisit.
+			return
+		}
 		// A changed/created rule may match resources previously parked in
 		// "No import routine", and its routine — generated, regenerated or
 		// switched — may now import what failed before. Request both for the

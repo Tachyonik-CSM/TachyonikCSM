@@ -22,9 +22,9 @@ import (
 
 	"tachyonik/lib/aicode"
 	"tachyonik/lib/apicontract"
+	"tachyonik/lib/outputschema"
 	"tachyonik/sourceimporter/internal/aimanager"
 	"tachyonik/sourceimporter/internal/config"
-	"tachyonik/sourceimporter/internal/outputschema"
 	"tachyonik/sourceimporter/internal/rscmanager"
 )
 

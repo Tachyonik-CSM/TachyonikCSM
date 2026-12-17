@@ -28,6 +28,7 @@ import (
 	"tachyonik/lib/aicode"
 	"tachyonik/lib/aipick"
 	"tachyonik/lib/logger"
+	"tachyonik/lib/outputschema"
 	"tachyonik/lib/textextract"
 	"tachyonik/sourceimporter/internal/aimanager"
 	"tachyonik/sourceimporter/internal/assetmanager"
@@ -35,7 +36,6 @@ import (
 	"tachyonik/sourceimporter/internal/config"
 	"tachyonik/sourceimporter/internal/importrulewatcher"
 	"tachyonik/sourceimporter/internal/jsruntime"
-	"tachyonik/sourceimporter/internal/outputschema"
 	"tachyonik/sourceimporter/internal/rscmanager"
 )
 
@@ -56,6 +56,9 @@ type AIImporter struct {
 	rules             map[int64]*aimanager.ImportRule       // by ID
 	typeToRule        map[string]*aimanager.ImportRule      // sourceType → rule
 	executors         map[int64]*jsruntime.JSImportExecutor // by rule ID
+	// temporary are the temporary rules (Import with AI) seen since start:
+	// generated for, never imported with, and no reason to revisit anything.
+	temporary map[int64]bool
 	// outputSchemas are the records' schemas from AssetManager's document in
 	// the platform API catalogue; holds none until the catalogue is loaded.
 	outputSchemas *outputschema.Holder
@@ -72,6 +75,7 @@ func New(rscManagerAPI *rscmanager.Client, aiMgrClient *aimanager.Client, assetM
 		cfg:             cfg,
 		rules:           make(map[int64]*aimanager.ImportRule),
 		typeToRule:      make(map[string]*aimanager.ImportRule),
+		temporary:       make(map[int64]bool),
 		executors:       make(map[int64]*jsruntime.JSImportExecutor),
 		outputSchemas:   &outputschema.Holder{},
 	}
@@ -97,6 +101,10 @@ func (ai *AIImporter) LoadRules() error {
 
 	for i := range rules {
 		rule := &rules[i]
+		if rule.Temporary {
+			// AIManager leaves them out of the list; never imported with.
+			continue
+		}
 		ai.rules[rule.ID] = rule
 		ai.typeToRule[rule.Type] = rule
 		ai.loadExecutorForRuleLocked(rule)
@@ -501,6 +509,23 @@ type ImportTestSummary struct {
 	// per kind: how many, and the first few with record and field. Left out
 	// when every record fits, or the document has not been loaded.
 	Violations []string `json:"violations,omitempty"`
+
+	// records are the routine's records by kind, as it returned them, for a
+	// test that returns them (Records).
+	records map[string][]interface{}
+}
+
+// Records are the records the tested routine returned, by kind ("assets",
+// "vulnerabilities", "detections", "scanCoverage"), each kind present.
+func (s *ImportTestSummary) Records() map[string][]interface{} {
+	out := make(map[string][]interface{}, 4)
+	for _, k := range outputschema.Kinds() {
+		out[k] = s.records[k]
+		if out[k] == nil {
+			out[k] = []interface{}{}
+		}
+	}
+	return out
 }
 
 // RunImportTest dry-runs a single import routine (by ID, bypassing rule
@@ -557,6 +582,7 @@ func (ai *AIImporter) RunImportTest(source *rscmanager.Source, routineID int64) 
 		Detections:      len(result.Detections),
 		AssetTypes:      assetTypes,
 		ScanCoverage:    len(result.ScanCoverage),
+		records:         result.Records,
 	}
 	if schemas := ai.outputSchemas.Current(); schemas != nil {
 		for _, v := range schemas.Check(result.Records) {
@@ -569,23 +595,32 @@ func (ai *AIImporter) RunImportTest(source *rscmanager.Source, routineID int64) 
 }
 
 // HandleRuleChange is called by the import rule watcher when a rule changes.
-func (ai *AIImporter) HandleRuleChange(event importrulewatcher.RuleChangeEvent) {
+// It reports whether the change can matter to imports: false for a temporary
+// rule (SI-IMP-23), whose change must not revisit any resource.
+func (ai *AIImporter) HandleRuleChange(event importrulewatcher.RuleChangeEvent) bool {
 	switch event.Type {
 	case "created", "updated":
 		// Fetch the specific rule by ID from AIManager
 		targetRule, err := ai.aiMgrClient.GetImportRuleByID(event.RuleID)
 		if err != nil {
 			logger.Errorf("Failed to fetch import rule %d after %s event: %v", event.RuleID, event.Type, err)
-			return
+			return true
 		}
 
 		// Update maps and sync the executor to the rule's active routine, so
 		// activating (or switching) a routine takes effect immediately without
-		// a daemon restart.
+		// a daemon restart. A temporary rule stays out of them: it is only
+		// generated here, and run by its job's test, by routine id.
 		ai.mu.Lock()
-		ai.rules[targetRule.ID] = targetRule
-		ai.typeToRule[targetRule.Type] = targetRule
-		ai.loadExecutorForRuleLocked(targetRule)
+		if targetRule.Temporary {
+			ai.temporary[targetRule.ID] = true
+		} else {
+			// A rule kept from a job is no longer temporary.
+			delete(ai.temporary, targetRule.ID)
+			ai.rules[targetRule.ID] = targetRule
+			ai.typeToRule[targetRule.Type] = targetRule
+			ai.loadExecutorForRuleLocked(targetRule)
+		}
 		ai.mu.Unlock()
 
 		// Only regenerate when explicitly requested via the generate_requested_at flag
@@ -619,12 +654,15 @@ func (ai *AIImporter) HandleRuleChange(event importrulewatcher.RuleChangeEvent) 
 			if err := ai.aiMgrClient.ClearGenerateRequest(event.RuleID, failure, activate); err != nil {
 				logger.Errorf("Failed to clear generate request flag for import rule %d: %v", event.RuleID, err)
 			}
-		} else {
+		} else if !targetRule.Temporary {
 			logger.Infof("Import rule %d (%s) updated, executor synced to active routine", event.RuleID, targetRule.Type)
 		}
+		return !targetRule.Temporary
 
 	case "deleted":
 		ai.mu.Lock()
+		wasTemporary := ai.temporary[event.RuleID]
+		delete(ai.temporary, event.RuleID)
 		if rule, exists := ai.rules[event.RuleID]; exists {
 			delete(ai.typeToRule, rule.Type)
 		}
@@ -632,8 +670,13 @@ func (ai *AIImporter) HandleRuleChange(event importrulewatcher.RuleChangeEvent) 
 		delete(ai.executors, event.RuleID)
 		ai.mu.Unlock()
 
+		if wasTemporary {
+			logger.Infof("Temporary import rule %d deleted", event.RuleID)
+			return false
+		}
 		logger.Infof("Removed import rule %d from AI importer", event.RuleID)
 	}
+	return true
 }
 
 // SetChatClient swaps the AI chat client used for code generation.

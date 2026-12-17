@@ -97,7 +97,7 @@ type ImportResult struct {
 	// Records are the four arrays as the routine returned them, by their
 	// names in the return object ("assets", …), before the conversion to the
 	// types above: what is checked against AssetManager's document
-	// (internal/outputschema), since the conversion reads a number given as
+	// (TachyonikLib outputschema), since the conversion reads a number given as
 	// a string, or a missing field as empty, and would hide that.
 	Records map[string][]interface{}
 }
@@ -455,7 +455,7 @@ type RecordCheck func(result *ImportResult) []error
 // Tests with: (1) a mock XML file with hosts/vulnerabilities, (2) empty file content,
 // (3) a pipe-separated table (a scan coverage table). check, when not nil,
 // is given each context's result to check the records (against AssetManager's
-// document, internal/outputschema).
+// document, TachyonikLib outputschema).
 func (e *JSImportExecutor) ValidateWithMockCtx(check RecordCheck) []error {
 	e.mu.RLock()
 	code := e.code

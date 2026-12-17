@@ -188,10 +188,11 @@ All with the internal service key of the service called (SI-SEC-01).
 | | `GET /api/sources/{id}` | a queued source read again (SI-IMP-22) |
 | | `GET /api/sources/{id}/file` | the file, with its original name in `X-Original-Filename` (SI-IMP-09) |
 | | `PATCH /api/sources/{id}` with `sourceType` (unchanged), `status`, and `importNotes` and `importerVersion` where SI-IMP says | the status and outcome (SI-IMP-07, -13, -14, -16, -17) |
+| | `PUT /api/internal/sources/{id}/test-result` | the records of a test that asks for them (SI-IMP-16) |
 | AssetManager | `POST /api/assets`, `/api/vulnerabilities`, `/api/detections` with `sourceId`, `sourceLabel` and `userId` | the records (SI-IMP-11) |
 | | `POST /api/assets/scan-coverage` | a scan coverage table (SI-IF-07) |
 | | `DELETE /api/assets/stale`, `/api/vulnerabilities/stale`, `/api/detections/stale` with `source` (`<name> (ID: <id>)`, matched by the id, AM-API-06) and `modifiedBefore` | what a re-import left stale (SI-IMP-14) |
-| AIManager | `GET /api/internal/import-rules`, `/import-rules/{id}`, `/routines/{id}`, `/module-ai-settings/sourceimporter`, `/ais/{id}`, `/ais/by-name/{name}`, `/api-catalogue` | rules, routines, the AI and system prompt, the record schemas |
+| AIManager | `GET /api/internal/import-rules` (without temporary rules), `/import-rules/{id}` (with `temporary`, SI-IMP-23), `/routines/{id}`, `/module-ai-settings/sourceimporter`, `/ais/{id}`, `/ais/by-name/{name}`, `/api-catalogue` | rules, routines, the AI and system prompt, the record schemas |
 | | `POST /api/internal/routines` | store a routine (SI-GEN-14) |
 | | `PATCH /api/internal/import-rules/{id}` with `clearGenerateRequest`, `generateError` and, to activate, `activeRoutine` | clear a generation request (SI-GEN-02, SI-GEN-15) |
 | SystemManager | `POST /api/internal/audit-events` | audit events (SI-IMP-19) |

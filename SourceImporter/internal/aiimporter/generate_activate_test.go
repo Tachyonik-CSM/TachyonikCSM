@@ -17,10 +17,10 @@ import (
 	"sync"
 	"testing"
 
+	"tachyonik/lib/outputschema"
 	"tachyonik/sourceimporter/internal/aimanager"
 	"tachyonik/sourceimporter/internal/config"
 	"tachyonik/sourceimporter/internal/importrulewatcher"
-	"tachyonik/sourceimporter/internal/outputschema"
 )
 
 type fakeChat struct{}

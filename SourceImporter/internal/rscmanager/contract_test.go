@@ -19,6 +19,7 @@ var calls = []apicontract.Call{
 	{Method: "GET", Path: "/api/sources/{id}", Answer: Source{}},
 	{Method: "PATCH", Path: "/api/sources/{id}", Request: UpdateSourceRequest{}, Answer: Source{}},
 	{Method: "GET", Path: "/api/sources/{id}/file"},
+	{Method: "PUT", Path: "/api/internal/sources/{id}/test-result"},
 }
 
 func TestTheClientMatchesResourceManagersDocument(t *testing.T) {

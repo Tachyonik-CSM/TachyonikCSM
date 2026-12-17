@@ -106,6 +106,11 @@ type ImportRule struct {
 	// Whether the routine the pending request generates is to become the
 	// active one once it passes its checks.
 	GenerateActivate bool `json:"generateActivate"`
+	// Temporary marks a rule AIManager created for one "Import this resource
+	// with AI" job (docs/plans/resource-import-with-ai.md): its routine is
+	// generated and run in that job's test only, never imported with
+	// (SI-IMP-23). AIManager leaves such rules out of the rule list.
+	Temporary bool `json:"temporary,omitempty"`
 }
 
 // ListImportRulesResponse represents the list import rules API response
@@ -220,7 +225,7 @@ type APICatalogue struct {
 // GetAPICatalogue reads the platform API catalogue: every registered
 // manager's API document (docs/specs/01-platform-api-catalogue.md, §4).
 // SourceImporter reads AssetManager's from it, for the records a routine
-// returns (internal/outputschema).
+// returns (TachyonikLib outputschema).
 func (c *Client) GetAPICatalogue() (*APICatalogue, error) {
 	var out APICatalogue
 	if err := c.rc.JSON("GET", "/api/internal/api-catalogue", nil, &out, http.StatusOK); err != nil {

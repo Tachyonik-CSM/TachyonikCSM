@@ -349,6 +349,22 @@ AssetManager's API document is loaded (see
 first three with record index and field, e.g.
 `1 of the assets do not fit AssetManager's document: assets[0]: type: server is not one of [Host]`.
 
+A test source cloned with `testResult: "records"` also gets the routine's
+records — every kind present — stored at ResourceManager as its result file
+(`PUT /api/internal/sources/{id}/test-result`) before it is marked "Tested".
+More than 50,000 records make the test "Test failed" rather than cut the
+result. AIManager uses this for "Import this resource with AI"
+(docs/plans/resource-import-with-ai.md, SI-IMP-16).
+
+### Temporary import rules
+
+For "Import this resource with AI", AIManager creates a **temporary** import
+rule for one file. Its routine is generated and validated like any rule's, and
+run by that job's test; the rule is never matched for an import, and creating,
+changing or deleting it revisits no resource (SI-IMP-23). AIManager leaves
+temporary rules out of the rule list; a rule an administrator keeps ("Keep as
+import rule") is no longer temporary and works like any other.
+
 ### What a routine returns
 
 An import routine returns `{assets, vulnerabilities, detections, scanCoverage?}`.
@@ -360,7 +376,7 @@ request body of the AssetManager operation the importer creates it with
 (`POST /api/assets`, `/api/vulnerabilities`, `/api/detections`; for scan
 coverage one entry of `POST /api/assets/scan-coverage`), less the fields the
 importer sets itself (`sourceId`, `sourceLabel`, `userId` — declared in
-`internal/outputschema`) and the deprecated ones.
+TachyonikLib `outputschema`) and the deprecated ones.
 
 - **System prompt.** Where the system prompt contains `{{OUTPUT_SCHEMA}}`, it is
   replaced with the return object and, per kind, each field with its type,

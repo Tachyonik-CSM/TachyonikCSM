@@ -206,12 +206,51 @@ func (i *Importer) processTestSource(source *rscmanager.Source) error {
 		return nil
 	}
 
+	// A test asked for its records (Import with AI) gets them stored as its
+	// result file, before it is marked Tested: whoever waits for the status
+	// finds the result there (SI-IMP-16).
+	if source.WantsRecords() {
+		if reason := i.storeTestRecords(source, summary); reason != "" {
+			logger.Errorf("Import test routine %d for source %d: %s", *source.TestRoutineID, source.ID, reason)
+			if _, uerr := i.rscManagerAPI.UpdateSource(source.ID, source.SourceType, "Test failed", &reason, nil); uerr != nil {
+				return fmt.Errorf("failed to update test status: %w", uerr)
+			}
+			return nil
+		}
+	}
+
 	notes := string(payload)
 	logger.Infof("Import test routine %d for source %d: %s", *source.TestRoutineID, source.ID, notes)
 	if _, err := i.rscManagerAPI.UpdateSource(source.ID, source.SourceType, "Tested", &notes, nil); err != nil {
 		return fmt.Errorf("failed to update test status: %w", err)
 	}
 	return nil
+}
+
+// MaxTestRecords bounds the records a test returns as its result file
+// (SI-IMP-16). A routine that finds more is reported, not cut: a partial
+// result would be imported as if it were the file.
+const MaxTestRecords = 50000
+
+// storeTestRecords stores a test's records as its result file at
+// ResourceManager; the reason it could not, or "".
+func (i *Importer) storeTestRecords(source *rscmanager.Source, summary *aiimporter.ImportTestSummary) string {
+	records := summary.Records()
+	total := 0
+	for _, list := range records {
+		total += len(list)
+	}
+	if total > MaxTestRecords {
+		return fmt.Sprintf("the routine returned %d records, more than the %d a test may return", total, MaxTestRecords)
+	}
+	encoded, err := json.Marshal(records)
+	if err != nil {
+		return "failed to encode the records"
+	}
+	if err := i.rscManagerAPI.PutTestResult(source.ID, encoded); err != nil {
+		return fmt.Sprintf("failed to store the records: %v", err)
+	}
+	return ""
 }
 
 // getImporterVersion returns the current importer version for a given source type.
