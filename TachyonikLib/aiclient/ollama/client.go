@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"time"
 
+	"tachyonik/lib/httpguard"
 	"tachyonik/lib/internal/safehttp"
 	"tachyonik/lib/logger"
 )
@@ -76,6 +77,18 @@ func NewClientWithTimeout(baseURL, apiKey string, timeout time.Duration) *Client
 		apiKey:     apiKey,
 		httpClient: safehttp.NewClient(timeout),
 	}
+}
+
+// NewGuardedClientWithTimeout is NewClientWithTimeout for an endpoint a user
+// supplied: the client refuses to connect to a loopback, private, link-local
+// or metadata address, checked again at connect time and on any redirect
+// (httpguard), so the user's AI configuration cannot be used to reach the
+// network the service runs in. Redirects are not followed, as with the
+// default client.
+func NewGuardedClientWithTimeout(baseURL, apiKey string, timeout time.Duration) *Client {
+	c := NewClientWithTimeout(baseURL, apiKey, timeout)
+	c.httpClient = httpguard.Client(httpguard.Options{Timeout: timeout})
+	return c
 }
 
 // setAuth applies Bearer auth to the request when an apiKey is
