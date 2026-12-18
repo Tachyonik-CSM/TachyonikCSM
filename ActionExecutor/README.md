@@ -330,7 +330,9 @@ recover.
 
 - **Catalogue.** At startup ActionExecutor reads the platform API catalogue
   from AIManager and builds the read-write bridge from it. It does so again
-  on `API_CATALOGUE_UPDATED`.
+  on `API_CATALOGUE_UPDATED`, with the rules on every reconnect to AIManager,
+  and — when AIManager could not be reached at startup — every 30 s until it
+  can (spec AE-OPS-08).
   Each time it logs a warning for a manager that has not registered its
   document (usually: `aimanager.url` is not set in that manager's
   configuration) and for one it has no URL for; the latter's operations are

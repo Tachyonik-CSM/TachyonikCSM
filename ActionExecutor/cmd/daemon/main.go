@@ -216,27 +216,11 @@ func runDaemon(cfg *config.Config) {
 
 	// The platform API catalogue, and the read-write bridge built from it,
 	// that routines run on (docs/specs/01-platform-api-catalogue.md). Loaded
-	// before the rules, so a routine is checked against it as it loads.
+	// before the rules, so a routine is checked against it as it loads, and
+	// again with them by every later load (catalogue.go, AE-OPS-08).
 	apiCatalogue := newAPICatalogue(cfg)
-	loadAPICatalogue := func() {
-		cat, err := aiMgrClient.GetAPICatalogue()
-		if err != nil {
-			logger.Warnf("The platform API catalogue cannot be read yet, routines do not run until it can: %v", err)
-			return
-		}
-		docs := make([]apiholder.Document, len(cat.Documents))
-		for i, d := range cat.Documents {
-			docs[i] = apiholder.Document{Module: d.Module, Document: d.Document}
-		}
-		if err := apiCatalogue.Load(cat.Fingerprint, docs); err != nil {
-			logger.Warnf("API catalogue: %v", err)
-		}
-		logger.Infof("API catalogue loaded: %d documents, fingerprint %.12s", len(cat.Documents), cat.Fingerprint)
-		for _, gap := range apiCatalogue.Gaps() {
-			logger.Warnf("API catalogue: %s", gap)
-		}
-	}
-	loadAPICatalogue()
+	loadCatalogue := func() error { return loadAPICatalogue(aiMgrClient, apiCatalogue) }
+	catalogueErr := loadCatalogue()
 	aiExec.SetCatalogue(apiCatalogue)
 
 	// The execution rules and their active routines. Loaded now, and again
@@ -253,7 +237,9 @@ func runDaemon(cfg *config.Config) {
 		}
 		return nil
 	}
-	loadedAtStartup := true
+	// Loaded at startup means both: without the catalogue no routine runs,
+	// so a startup without it is retried like one without the rules (AE-OPS-08).
+	loadedAtStartup := catalogueErr == nil
 	if err := loadRules(); err != nil {
 		logger.Errorf("Failed to load execution rules, trying again every %s: %v", reload.DefaultRetry, err)
 		loadedAtStartup = false
@@ -300,16 +286,17 @@ func runDaemon(cfg *config.Config) {
 	manualRuns.SetGate(&gate)
 	manualRuns.SetChatLimit(runlimit.New(cfg.Execution.ChatRunLimitPerHour))
 
-	// A later load is followed by the run requests still waiting: a run
-	// needs its rule's routine, so they are picked up once it is loaded.
+	// A later load reads the catalogue, then the rules, and is followed by
+	// the run requests still waiting: a run needs its rule's routine, so
+	// they are picked up once it is loaded.
 	// Picking up is safe to repeat — a request is claimed before it runs.
-	ruleLoader := reload.New("the execution rules", func() error {
+	ruleLoader := reload.New("the execution rules", catalogueThenRules(loadCatalogue, func() error {
 		if err := loadRules(); err != nil {
 			return err
 		}
 		manualRuns.PickUpPending()
 		return nil
-	})
+	}))
 	ruleLoader.Start()
 	stopWatching = append(stopWatching, func() error { ruleLoader.Stop(); return nil })
 	if !loadedAtStartup {
@@ -337,7 +324,9 @@ func runDaemon(cfg *config.Config) {
 		// A changed catalogue rebuilds the bridge and re-checks the active
 		// routines against it (PA-RT-06, -08).
 		erw.SetCatalogueUpdatedHandler(func() {
-			loadAPICatalogue()
+			if err := loadCatalogue(); err != nil {
+				logger.Warnf("The changed platform API catalogue cannot be read: %v", err)
+			}
 			if err := aiExec.LoadRules(); err != nil {
 				logger.Errorf("Failed to reload execution rules after the API catalogue changed: %v", err)
 			}
