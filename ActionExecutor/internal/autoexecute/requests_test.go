@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Tachyonik GmbH
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Tests the automatic run's own two requests — reading the user's automation
-// setting and marking the handled action. They must carry the service key
+// Tests two of the automatic run's own requests — reading the user's
+// automation setting and marking the handled action. The owner's role is
+// role_test.go's. They must carry the service key
 // and the action's owner.
 
 package autoexecute

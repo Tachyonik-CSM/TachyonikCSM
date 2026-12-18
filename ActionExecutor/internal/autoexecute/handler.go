@@ -19,6 +19,9 @@
 // refused the same way a failed run is reported, and stays for the user. So
 // does one beyond the limit of automatic runs per user and rule in an hour
 // (internal/runlimit), which keeps a run that does not resolve its action from looping.
+// The run is made for the action's owner with the owner's role, read from
+// SystemManager when it starts; an action whose owner's role cannot be read
+// is not run.
 package autoexecute
 
 import (
@@ -43,8 +46,8 @@ type Handler struct {
 	aiMgrClient *aimanager.Client
 	executor    *aiexecutor.AIActionExecutor
 	runner      *run.Runner
-	// calls carries the handler's own two requests (the automation setting,
-	// marking the action handled), with the service key on the user's behalf.
+	// calls carries the handler's own requests (the automation setting, the
+	// owner's role, marking the action handled), with the service key.
 	calls *servicecall.Client
 	cfg   *config.Config
 	// gate lets a stop wait for a run in progress (SetGate); nil: none.
@@ -134,6 +137,15 @@ func (h *Handler) OnActionCreated(action actionwatcher.Action) {
 		return
 	}
 
+	// The run is made with the owner's role, as a manual run is with the
+	// role of whoever asked (AE-RUN-13). Without it the action is not run.
+	role, err := h.ownerRole(action.UserID)
+	if err != nil {
+		logger.Errorf("autoexecute: action %d not executed: the role of user %d cannot be read: %v",
+			action.ID, action.UserID, err)
+		return
+	}
+
 	// At most so many automatic runs of this rule for this user an hour: one
 	// beyond is not started, and the action stays for the user.
 	if ok, ran := h.limit.Take(action.UserID, executionRuleID); !ok {
@@ -144,7 +156,7 @@ func (h *Handler) OnActionCreated(action actionwatcher.Action) {
 		return
 	}
 
-	auth := run.AuthContext{UserID: action.UserID}
+	auth := run.AuthContext{UserID: action.UserID, UserRole: role}
 
 	// The run and what follows it — marking the action it carried out handled —
 	// are one unit a stop lets finish.
@@ -212,6 +224,26 @@ func (h *Handler) checkAutomationStatus(userID, executionRuleID int64) (bool, er
 	}
 	// No setting found — defaults to "manual"
 	return false, nil
+}
+
+// ownerUser is the part of SystemManager's user an automatic run needs.
+type ownerUser struct {
+	Role string `json:"role"`
+}
+
+// ownerRole reads the role of the action's owner from SystemManager, as it is
+// when the run starts (AE-RUN-13). A user without a role counts as one whose
+// role cannot be read: running with none leaves each manager to guess.
+func (h *Handler) ownerRole(userID int64) (string, error) {
+	var u ownerUser
+	if err := h.calls.Call("GET", h.cfg.SystemManager.URL, fmt.Sprintf("/api/internal/users/%d", userID),
+		h.cfg.SystemManager.InternalServiceKey, 0, nil, &u); err != nil {
+		return "", err
+	}
+	if u.Role == "" {
+		return "", fmt.Errorf("SystemManager names no role for user %d", userID)
+	}
+	return u.Role, nil
 }
 
 // markHandled has ActionManager mark the action Done as handled by an

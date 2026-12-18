@@ -276,7 +276,9 @@ action:
 3. The user has set the execution rule that option names to *Automatic*
    (Automation section; stored in SystemManager).
 
-The routine then runs with the service key on the user's behalf. When the run
+The routine then runs with the service key on the user's behalf, with the
+user's role as SystemManager holds it when the run starts; when the role cannot
+be read, the action is not run and stays for the user. When the run
 succeeds, ActionManager marks the action `Done` as handled automatically
 (`POST /api/internal/actions/{id}/handled-automatically`), so the user never
 sees a task they had chosen to have handled for them. It is kept rather than
@@ -335,7 +337,8 @@ recover.
   no routine runs; a run asked for fails saying so.
 - **Identity.** Every call is made with the service key for the run's user
   and role — for a manual run the user and role AIManager checked when they
-  asked. The bridge sets `X-User-ID`, `X-User-Role` and the owner fields of
+  asked, for an automatic run the action's owner with the role SystemManager
+  holds for them when the run starts. The bridge sets `X-User-ID`, `X-User-Role` and the owner fields of
   what a routine creates itself; a routine can't name anyone.
 - **Generation.** The system prompt must contain `{{API_CATALOGUE}}`, which is
   replaced by the catalogue's read and write operations. A prompt without it
@@ -431,7 +434,7 @@ Each run writes one entry to the user's audit trail in SystemManager (module
 | `internal/codegen` | The generation request to the AI and its checks |
 | `internal/jsruntime` | Runs a routine in goja, under its time limit |
 | `internal/run` | One run of a routine for one user: the platform API bridge as `api`, time limit, result to AIManager, audit entry — the same for manual and automatic runs |
-| `internal/servicecall` | An automatic run's own two requests (automation setting, marking the action handled), with the service key on the user's behalf |
+| `internal/servicecall` | An automatic run's own requests (automation setting, the owner's role, marking the action handled), with the service key |
 | `internal/manualrun` | Users' run requests from AIManager: claim, run, report |
 | `internal/autoexecute` | Automatic execution of new actions, and the limit of automatic runs per user, rule and hour |
 | `internal/actionwatcher` | Watches ActionManager for new actions (on `tachyonik/lib/wswatcher`) |

@@ -45,11 +45,11 @@ type AuditEmitter interface {
 	CreateAuditEvent(userID int64, level, module, message string) error
 }
 
-// AuthContext is who a run acts for: the user, and their role when it is
-// known. The bridge sets every bound parameter to them (PA-BR-03). There is
-// no user token: a manual run arrives from AIManager, which checked the
-// user's login when they asked, and an automatic run has nobody pressing
-// anything.
+// AuthContext is who a run acts for: the user, and their role. The bridge
+// sets every bound parameter to them (PA-BR-03). There is no user token: a
+// manual run arrives from AIManager, which checked the user's login when they
+// asked and stored their role, and an automatic run has nobody pressing
+// anything — it takes the owner's role from SystemManager (AE-RUN-13).
 type AuthContext struct {
 	UserID   int64
 	UserRole string

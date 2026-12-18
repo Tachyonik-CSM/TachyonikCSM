@@ -6,8 +6,8 @@
 // a user's behalf: with the service's internal key, and the user in
 // X-User-ID, so the service applies that user's permissions.
 //
-// An automatic run needs two of them around the routine — the user's
-// automation setting, and marking the action it handled. A routine's own
+// An automatic run needs three of them around the routine — the user's
+// automation setting, the user's role, and marking the action it handled. A routine's own
 // calls go through the platform API bridge instead (TachyonikLib's
 // apibridge), which is built from the managers' documentation.
 //

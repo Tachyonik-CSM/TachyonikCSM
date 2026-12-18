@@ -41,6 +41,8 @@ func TestNoAutomaticRunStartsAfterTheStop(t *testing.T) {
 			_, _ = w.Write([]byte(`{"actionOptions":[{"id":1,"actionRuleId":8,"type":"Execution","typeContext":"4"}]}`))
 		case r.URL.Path == "/api/user-execution-rule-settings":
 			_, _ = w.Write([]byte(`{"settings":[{"executionRuleId":4,"status":"automatic"}]}`))
+		case r.URL.Path == "/api/internal/users/52":
+			_, _ = w.Write([]byte(`{"id":52,"role":"registered"}`))
 		default:
 			mu.Lock()
 			touched = append(touched, r.Method+" "+r.URL.Path)

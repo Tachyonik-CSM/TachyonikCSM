@@ -34,9 +34,9 @@ assetmanager:
                                                             # Env: ASSETMANAGER_INTERNAL_SERVICE_KEY
 
 # SystemManager is used in both directions: users' automation settings (which
-# execution rules run automatically) are read, and a routine's calls for the
-# user and the organisation go here; the liveness heartbeat and the
-# audit-trail entry of every run are sent.
+# execution rules run automatically) and the role an automatic run is made with
+# are read, and a routine's calls for the user and the organisation go here;
+# the liveness heartbeat and the audit-trail entry of every run are sent.
 systemmanager:
   url: http://localhost:8083  # SystemManager API URL (default: http://localhost:8083)
                               # Env: SYSTEMMANAGER_URL

@@ -57,6 +57,8 @@ func TestAnActionWhoseRoutinePredatesTheAPIIsRefused(t *testing.T) {
 			_, _ = w.Write([]byte(`{"actionOptions":[{"id":1,"actionRuleId":8,"type":"Execution","typeContext":"4"}]}`))
 		case r.URL.Path == "/api/user-execution-rule-settings":
 			_, _ = w.Write([]byte(`{"settings":[{"executionRuleId":4,"status":"automatic"}]}`))
+		case r.URL.Path == "/api/internal/users/52":
+			_, _ = w.Write([]byte(`{"id":52,"role":"registered"}`))
 		case r.URL.Path == "/api/internal/execution-rules/4/last-execution":
 			b, _ := io.ReadAll(r.Body)
 			mu.Lock()
@@ -124,6 +126,8 @@ func TestAnActionBeyondTheLimitIsLeftForTheUser(t *testing.T) {
 			_, _ = w.Write([]byte(`{"actionOptions":[{"id":1,"actionRuleId":8,"type":"Execution","typeContext":"4"}]}`))
 		case r.URL.Path == "/api/user-execution-rule-settings":
 			_, _ = w.Write([]byte(`{"settings":[{"executionRuleId":4,"status":"automatic"}]}`))
+		case r.URL.Path == "/api/internal/users/52":
+			_, _ = w.Write([]byte(`{"id":52,"role":"registered"}`))
 		case strings.HasSuffix(r.URL.Path, "/last-execution"):
 			mu.Lock()
 			reported = true
