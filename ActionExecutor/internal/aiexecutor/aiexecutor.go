@@ -62,7 +62,13 @@ const APICataloguePlaceholder = "{{API_CATALOGUE}}"
 // errPromptPredatesAPI fails a generation whose system prompt does not ask for
 // the catalogue.
 var errPromptPredatesAPI = errors.New("the ActionExecutor system prompt predates the platform API (it has no " +
-	APICataloguePlaceholder + "): replace it with prompts/actionexecutor.txt in AIManager (AI → Modules → ActionExecutor)")
+	APICataloguePlaceholder + "): replace it with prompts/actionexecutor.txt in AIManager (AI → ActionExecutor)")
+
+// errNoSystemPrompt fails a generation while the module has no system prompt
+// (AE-GEN-06): it says what the routine contract is and where the catalogue
+// goes, so code written without it would be written against nothing.
+var errNoSystemPrompt = errors.New("no ActionExecutor system prompt is set: set it in AIManager (AI → ActionExecutor), " +
+	"from prompts/actionexecutor.txt")
 
 // SetCatalogue gives the executor the platform API catalogue.
 func (ag *AIActionExecutor) SetCatalogue(c *apiholder.Holder) {
@@ -237,6 +243,10 @@ func (ag *AIActionExecutor) GenerateForRule(rule *aimanager.ExecutionRule) (*aim
 	// write (PA-RT-05). One that does not ask for them describes the api
 	// object this module no longer has: the AI is not asked.
 	systemPrompt := choice.SystemPrompt
+	if strings.TrimSpace(systemPrompt) == "" {
+		logger.Errorf("Cannot generate the routine for execution rule %d: %v", rule.ID, errNoSystemPrompt)
+		return nil, fmt.Errorf("cannot generate the routine for rule %d: %w", rule.ID, errNoSystemPrompt)
+	}
 	if !strings.Contains(systemPrompt, APICataloguePlaceholder) {
 		logger.Errorf("Cannot generate the routine for execution rule %d: %v", rule.ID, errPromptPredatesAPI)
 		return nil, fmt.Errorf("cannot generate the routine for rule %d: %w", rule.ID, errPromptPredatesAPI)

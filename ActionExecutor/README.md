@@ -345,7 +345,8 @@ recover.
   predates the platform API: the AI is not asked, the generation fails with
   that reason, and the log says to replace the prompt with
   `prompts/actionexecutor.txt` (an operator applies it in AIManager, AI →
-  Modules).
+  ActionExecutor). An empty system prompt is refused the same way, saying that
+  none is set and where to set it.
 - **Validation.** A generated routine fails when it does not begin with
   `var routineContract = 2;`. Otherwise it runs once per mock scenario against
   the managers' mock answers; writes change nothing there. It fails when it

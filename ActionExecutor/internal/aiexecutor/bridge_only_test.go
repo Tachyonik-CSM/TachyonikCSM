@@ -129,3 +129,28 @@ func TestAPromptThatPredatesThePlatformAPIIsNotSentToTheAI(t *testing.T) {
 		t.Error("a routine was stored")
 	}
 }
+
+// AE-GEN-06: an empty system prompt is refused saying that none is set and
+// where to set it, not that it predates the platform API; the AI is not
+// asked and nothing is stored.
+func TestAnEmptyPromptIsRefusedAsNotSet(t *testing.T) {
+	for _, prompt := range []string{"", "  \n\t"} {
+		var stored aimanager.CreateRoutineRequest
+		var calls atomic.Int32
+		cfg := &config.Config{AI: config.AIConfig{SystemPrompt: prompt, Model: "m"}}
+		ag := New(generationServer(t, &stored), countingChat{code: sampleExecRoutine, calls: &calls}, cfg)
+		ag.SetCatalogue(emptyCatalogue(t))
+
+		_, err := ag.GenerateForRule(&aimanager.ExecutionRule{ID: 4, Title: "r"})
+		if err == nil || !strings.Contains(err.Error(), "no ActionExecutor system prompt is set") ||
+			!strings.Contains(err.Error(), "AI → ActionExecutor") || strings.Contains(err.Error(), "predates") {
+			t.Fatalf("prompt %q: err = %v", prompt, err)
+		}
+		if calls.Load() != 0 {
+			t.Errorf("prompt %q: the AI was asked %d time(s)", prompt, calls.Load())
+		}
+		if stored.Code != "" {
+			t.Errorf("prompt %q: a routine was stored", prompt)
+		}
+	}
+}

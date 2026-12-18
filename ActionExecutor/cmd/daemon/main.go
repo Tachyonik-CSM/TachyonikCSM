@@ -98,7 +98,7 @@ func loadModuleSettings(cfg *config.Config, aiMgrClient *aimanager.Client) error
 		logger.Info("Module AI settings loaded: AI unset (disabled)")
 	}
 	if cfg.AI.SystemPrompt == "" {
-		logger.Warn("ActionExecutor system prompt is empty in AIManager — code generation will be refused until configured (Settings → ActionExecutor → System Prompt). Routine execution continues to work.")
+		logger.Warn("ActionExecutor system prompt is empty in AIManager — code generation will be refused until configured (AI → ActionExecutor). Routine execution continues to work.")
 	}
 	return nil
 }

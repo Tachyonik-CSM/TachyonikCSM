@@ -35,7 +35,7 @@ type CodeGenerator struct {
 }
 
 // New creates a new CodeGenerator. systemPrompt is the prompt
-// configured in AIManager (Settings → ActionExecutor → System Prompt).
+// configured in AIManager (AI → ActionExecutor).
 // Empty is a valid input — Generate refuses to call the AI in that case
 // so the failure is precise rather than producing executor code under
 // an unknown implicit prompt.
@@ -51,7 +51,7 @@ func New(chatClient ChatClient, model, systemPrompt string) *CodeGenerator {
 // The generated code contains `var executors = [{ ... }]` with exactly one executor object.
 func (g *CodeGenerator) Generate(rule aimanager.ExecutionRule) (string, error) {
 	if g.systemPrompt == "" {
-		return "", fmt.Errorf("code generation refused: system prompt not configured in AIManager (Settings → ActionExecutor → System Prompt)")
+		return "", fmt.Errorf("code generation refused: system prompt not configured in AIManager (AI → ActionExecutor)")
 	}
 	ruleJSON, err := json.MarshalIndent(rule, "", "  ")
 	if err != nil {
