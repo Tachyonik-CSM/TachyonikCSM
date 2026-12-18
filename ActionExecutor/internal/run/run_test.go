@@ -117,3 +117,46 @@ func TestARunThatCannotStartIsReportedAndAuditedOnce(t *testing.T) {
 		t.Errorf("audited %v, want two Warning entries", rec.audits)
 	}
 }
+
+// usersReporter keeps whom each report named.
+type usersReporter struct {
+	mu    sync.Mutex
+	users []int64
+}
+
+func (u *usersReporter) ReportLastExecution(_ int64, p aimanager.ReportLastExecutionRequest) error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.users = append(u.users, p.UserID)
+	return nil
+}
+
+// AE-RUN-14, AE-SEC-08: every report names the user the run was for, since
+// AIManager keeps the last execution per rule and user and shows a user only
+// their own — a run, a run that cannot start, a refused one and one a stop
+// cut off alike.
+func TestEveryReportNamesTheUserTheRunWasFor(t *testing.T) {
+	rec := &recorder{}
+	r := newRunner(t, rec)
+	users := &usersReporter{}
+	r.reporter = users
+	if _, err := r.Execute(4, routine(t, `return { status: "success" };`), AuthContext{UserID: 52, UserRole: "registered"}, runaudit.ManualSubject("r", 4)); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	r.Refuse(4, 53, runaudit.ManualSubject("r", 4), "held back")
+	r.RecordCutOff(4, 54, runaudit.ManualSubject("r", 4))
+	r.SetCatalogue(apiholder.New(nil, libbridge.ReadWrite, libbridge.Options{})) // never loaded
+	_, _ = r.Execute(4, routine(t, `return { status: "success" };`), AuthContext{UserID: 55}, runaudit.ManualSubject("r", 4))
+
+	users.mu.Lock()
+	defer users.mu.Unlock()
+	want := []int64{52, 53, 54, 55}
+	if len(users.users) != len(want) {
+		t.Fatalf("reported for %v, want %v", users.users, want)
+	}
+	for i := range want {
+		if users.users[i] != want[i] {
+			t.Errorf("report %d named user %d, want %d", i+1, users.users[i], want[i])
+		}
+	}
+}

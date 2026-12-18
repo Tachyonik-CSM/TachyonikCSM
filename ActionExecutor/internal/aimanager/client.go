@@ -74,8 +74,11 @@ type ListExecutionRulesResponse struct {
 	Total          int             `json:"total"`
 }
 
-// ReportLastExecutionRequest is the payload for the last-execution PATCH endpoint.
+// ReportLastExecutionRequest is the payload for the last-execution PATCH
+// endpoint. UserID is whom the run was for: AIManager keeps the last execution
+// per rule and user, and shows a user only their own (AE-SEC-08).
 type ReportLastExecutionRequest struct {
+	UserID  int64                    `json:"userId"`
 	Status  string                   `json:"status"`
 	Message string                   `json:"message"`
 	Changes []map[string]interface{} `json:"changes,omitempty"`

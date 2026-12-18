@@ -44,7 +44,10 @@ A routine runs in one of two ways:
 
 Either way the result (`status`, `message`, `changes`) is reported back to
 AIManager, where the WebUI shows it as the rule's last execution, and an entry
-is written to the user's audit trail.
+is written to the user's audit trail. The last execution is reported with the
+user the run was for: AIManager keeps it per rule and user, gives a user only
+their own and an administrator the latest of anyone's, with whom it was for —
+a run's message names the user's network (spec AE-SEC-08).
 
 ActionExecutor is an event-driven daemon like ActionGenerator, SourceAnalyser
 and SourceImporter: it serves no HTTP and receives all its work over WebSocket

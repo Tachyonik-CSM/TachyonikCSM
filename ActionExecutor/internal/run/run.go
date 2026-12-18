@@ -111,11 +111,11 @@ func (r *Runner) Execute(ruleID int64, rt *jsruntime.JSExecutorRuntime, auth Aut
 	result, err := rt.Run(buildAPI, r.cfg.ExecutionTimeout())
 	tools := runaudit.ToolCallsOf(pass.Calls())
 	if err != nil {
-		r.report(ruleID, "error", err.Error(), nil)
+		r.report(ruleID, auth.UserID, "error", err.Error(), nil)
 		r.record(auth.UserID, subject, err, "", "", tools)
 		return nil, err
 	}
-	r.report(ruleID, result.Status, result.Message, result.Changes)
+	r.report(ruleID, auth.UserID, result.Status, result.Message, result.Changes)
 	r.record(auth.UserID, subject, nil, result.Status, result.Message, tools)
 	return result, nil
 }
@@ -125,7 +125,7 @@ func (r *Runner) Execute(ruleID int64, rt *jsruntime.JSExecutorRuntime, auth Aut
 // platform API: reported to AIManager as the rule's last execution, failed
 // with why, and audited as failed, as a run that failed would be.
 func (r *Runner) Refuse(ruleID, userID int64, subject, why string) {
-	r.report(ruleID, "error", why, nil)
+	r.report(ruleID, userID, "error", why, nil)
 	r.record(userID, subject, errors.New(why), "", "", nil)
 }
 
@@ -145,13 +145,14 @@ func (r *Runner) RecordNotRun(userID int64, subject, why string) {
 }
 
 // report is best-effort: the run has happened whether or not AIManager hears
-// of it.
-func (r *Runner) report(ruleID int64, status, message string, changes []map[string]interface{}) {
+// of it. It names the user the run was for, whose last execution of the rule
+// it is (AE-RUN-14, AE-SEC-08).
+func (r *Runner) report(ruleID, userID int64, status, message string, changes []map[string]interface{}) {
 	if r.reporter == nil {
 		return
 	}
 	if err := r.reporter.ReportLastExecution(ruleID, aimanager.ReportLastExecutionRequest{
-		Status: status, Message: message, Changes: changes,
+		UserID: userID, Status: status, Message: message, Changes: changes,
 	}); err != nil {
 		logger.Warnf("Failed to report the execution of rule %d to AIManager: %v", ruleID, err)
 	}
