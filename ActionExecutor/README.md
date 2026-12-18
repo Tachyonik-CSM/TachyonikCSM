@@ -16,6 +16,8 @@ administrator describes it in plain language in AIManager; an AI turns the
 description into a small JavaScript routine; ActionExecutor runs that routine
 for a user, with that user's data and permissions.
 
+What ActionExecutor must and must not do is specified in [spec/](spec/README.md), including the routine contract, the runs and what is recorded of them. This README covers building, configuring and running it; where the two disagree, the specification wins.
+
 ## Table of Contents
 
 - [Overview](#overview)

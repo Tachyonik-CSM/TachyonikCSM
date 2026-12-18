@@ -38,13 +38,13 @@ import (
 )
 
 // Handler decides whether a newly created action should be auto-executed
-// and performs the execution + deletion when conditions are met.
+// and runs it and marks the action handled when conditions are met.
 type Handler struct {
 	aiMgrClient *aimanager.Client
 	executor    *aiexecutor.AIActionExecutor
 	runner      *run.Runner
 	// calls carries the handler's own two requests (the automation setting,
-	// deleting the action), with the service key on the user's behalf.
+	// marking the action handled), with the service key on the user's behalf.
 	calls *servicecall.Client
 	cfg   *config.Config
 	// gate lets a stop wait for a run in progress (SetGate); nil: none.
@@ -146,7 +146,7 @@ func (h *Handler) OnActionCreated(action actionwatcher.Action) {
 
 	auth := run.AuthContext{UserID: action.UserID}
 
-	// The run and what follows it — deleting the action it carried out —
+	// The run and what follows it — marking the action it carried out handled —
 	// are one unit a stop lets finish.
 	if h.gate != nil {
 		unit := h.gate.Enter(fmt.Sprintf("the automatic run of execution rule %d for action %d", executionRuleID, action.ID),

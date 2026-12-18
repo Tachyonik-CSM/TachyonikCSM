@@ -7,7 +7,7 @@
 // X-User-ID, so the service applies that user's permissions.
 //
 // An automatic run needs two of them around the routine — the user's
-// automation setting, and deleting the action it handled. A routine's own
+// automation setting, and marking the action it handled. A routine's own
 // calls go through the platform API bridge instead (TachyonikLib's
 // apibridge), which is built from the managers' documentation.
 //

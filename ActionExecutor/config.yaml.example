@@ -50,9 +50,9 @@ resourcemanager:
   internal_service_key: "CHANGE-THIS-INTERNAL-SERVICE-KEY"  # Must match ResourceManager's internal_service_key
                                                             # Env: RESOURCEMANAGER_INTERNAL_SERVICE_KEY
 
-# ActionManager is watched for new actions (automatic execution), an action
-# handled automatically is deleted here, and a routine's calls for actions go
-# here.
+# ActionManager is watched for new actions (automatic execution), an action an
+# automatic run handled is marked Done here, and a routine's calls for actions
+# go here.
 actionmanager:
   url: http://localhost:8082  # ActionManager API URL (default: http://localhost:8082)
                               # Env: ACTIONMANAGER_URL

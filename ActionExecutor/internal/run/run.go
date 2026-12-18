@@ -10,7 +10,7 @@
 // steps in their own copy — build the api object, run within the time limit,
 // report the result to AIManager, write the audit entry — and a change to what
 // surrounds a run had to be made twice. Now each caller keeps
-// only what is its own: reporting to the request, or deleting the action.
+// only what is its own: reporting to the request, or marking the action handled.
 //
 // The api object is the platform API bridge in its read-write profile, for the
 // run's user and role (docs/specs/01-platform-api-catalogue.md, PA-BR-09). A

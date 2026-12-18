@@ -38,7 +38,7 @@ import (
 
 // AIActionExecutor orchestrates AI-powered execution rule code generation.
 // It manages execution rules, generates JS code via AI per rule, and maintains
-// per-rule JS executor runtimes that can be invoked on demand by the HTTP server.
+// per-rule JS executor runtimes that manual and automatic runs use.
 type AIActionExecutor struct {
 	aiMgrClient *aimanager.Client
 	chatClient  codegen.ChatClient
