@@ -193,8 +193,13 @@ func runDaemon(cfg *config.Config) {
 	logger.Infof("  ResourceManager URL: %s", cfg.ResourceManager.URL)
 	logger.Infof("  ActionManager URL: %s", cfg.ActionManager.URL)
 	logger.Infof("  ToolManager URL: %s", cfg.ToolManager.URL)
+	logger.Infof("  Run time limit: %ds", cfg.Execution.TimeoutSeconds)
+	logger.Infof("  Automatic runs per user and rule an hour: %s", runLimitText(cfg.Execution.AutoRunLimitPerHour))
+	logger.Infof("  Chat runs per user and rule an hour: %s", runLimitText(cfg.Execution.ChatRunLimitPerHour))
+	logger.Infof("  Heartbeat interval: %ds", cfg.Heartbeat.IntervalSeconds)
 	logger.Infof("  Log File: %s", cfg.Log.FilePath)
 	logger.Infof("  Log Level: %s", cfg.Log.Level)
+	logger.Infof("  Log to console: %t, to file: %t", cfg.Log.ToConsole, cfg.Log.ToFile)
 
 	// Initialize AIManager client
 	aiMgrClient := aimanager.NewClient(cfg.AIManager.URL, cfg.AIManager.InternalServiceKey)
@@ -403,3 +408,12 @@ func runDaemon(cfg *config.Config) {
 // wait out on every stop — so a longer one is cut off and recorded. The
 // container is given 75 s (stop_grace_period in compose.yaml).
 const shutdownDrain = 60 * time.Second
+
+// runLimitText is a run limit as the startup log shows it (AE-OPS-15): 0,
+// which only the environment can set, switches the limit off.
+func runLimitText(perHour int) string {
+	if perHour <= 0 {
+		return "no limit"
+	}
+	return fmt.Sprintf("%d", perHour)
+}
