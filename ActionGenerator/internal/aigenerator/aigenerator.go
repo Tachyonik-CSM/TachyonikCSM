@@ -66,7 +66,7 @@ type AIActionGenerator struct {
 const APICataloguePlaceholder = "{{API_CATALOGUE}}"
 
 // errPromptPredatesAPI is why a generation with such a prompt fails.
-var errPromptPredatesAPI = fmt.Errorf("the ActionGenerator system prompt predates the platform API (it has no %s) and must be replaced with prompts/actiongenerator.txt", APICataloguePlaceholder)
+var errPromptPredatesAPI = fmt.Errorf("the ActionGenerator system prompt predates the platform API (it has no %s): replace it with prompts/actiongenerator.txt in AIManager (AI → ActionGenerator)", APICataloguePlaceholder)
 
 // SetCatalogue gives the generator the platform API catalogue.
 func (ag *AIActionGenerator) SetCatalogue(c *apiholder.Holder) {

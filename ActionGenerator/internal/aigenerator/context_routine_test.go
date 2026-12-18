@@ -149,7 +149,7 @@ func TestAPromptWithoutTheCatalogueIsRefused(t *testing.T) {
 		t.Errorf("stored %v, want nothing", f.stored)
 	}
 	if reason, _ := f.cleared["generateError"].(string); !strings.Contains(reason, "predates the platform API") ||
-		!strings.Contains(reason, "prompts/actiongenerator.txt") {
+		!strings.Contains(reason, "prompts/actiongenerator.txt") || !strings.Contains(reason, "AI → ActionGenerator") {
 		t.Errorf("generation request cleared with %v", f.cleared)
 	}
 }

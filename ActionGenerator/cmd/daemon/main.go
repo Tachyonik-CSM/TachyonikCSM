@@ -172,7 +172,7 @@ func runDaemon(cfg *config.Config) {
 		logger.Info("Module AI settings loaded: AI unset (disabled)")
 	}
 	if cfg.AI.SystemPrompt == "" {
-		logger.Warn("ActionGenerator system prompt is empty in AIManager — code generation will be refused until configured (Settings → ActionGenerator → System Prompt). Rule evaluation continues to work.")
+		logger.Warn("ActionGenerator system prompt is empty in AIManager — code generation will be refused until configured (AI → ActionGenerator). Rule evaluation continues to work.")
 	}
 
 	// Initialize generator

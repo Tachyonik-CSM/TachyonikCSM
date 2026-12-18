@@ -373,8 +373,8 @@ ACTIONMANAGER_URL=http://actionmanager.internal:8082 \
 ## Action Rules
 
 Rules live in AIManager, not in this repository. An administrator writes one in
-the WebUI (Settings → Action Rules): a title, a trigger description in plain
-language, and the action to raise when it matches. AIManager stores the rule;
+the WebUI (AI → ActionGenerator → Action Rules): a title, a trigger description
+in plain language, and the action to raise when it matches. AIManager stores the rule;
 ActionGenerator asks the configured AI to write a JavaScript routine for it,
 validates the result, and stores it back. The stored routine becomes the rule's
 active routine — the one that runs — when an administrator picks it, or when
@@ -477,8 +477,8 @@ with the current system prompt, fixes it.
 
 ### Generating routines
 
-The module's system prompt (Settings → ActionGenerator → System Prompt) must
-contain `{{API_CATALOGUE}}`: at generation it is replaced with the catalogue's
+The module's system prompt (AI → ActionGenerator) must contain
+`{{API_CATALOGUE}}`: at generation it is replaced with the catalogue's
 read operations — names, parameters, answer fields and descriptions. A system
 prompt without it predates the platform API; generation is then refused
 before the AI is asked, with the error that the prompt must be replaced with
@@ -517,13 +517,13 @@ the answers it was given and what it read of them.
 
 ### Adding a new rule
 
-Write the rule in the WebUI (Settings → Action Rules) and let the AI generate
+Write the rule in the WebUI (AI → ActionGenerator → Action Rules) and let the AI generate
 its routine; there is no rule table in this code to edit. Generation can be
 triggered from the rule dialog, and the daemon picks the result up live — no
 restart.
 
 If the generated routine is wrong, the lever is the wording of the rule, or the
-module system prompt behind it (Settings → ActionGenerator → System Prompt).
+module system prompt behind it (AI → ActionGenerator).
 
 ### On-demand rules
 
