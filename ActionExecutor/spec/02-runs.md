@@ -166,11 +166,13 @@ occurrence.
 
 **AE-RUN-14** The outcome of every run, and of every run refused because its
 routine is held back or the catalogue is not loaded, MUST be reported to
-AIManager as the rule's last execution: status, message and changes. A
-reporting failure MUST be logged and MUST NOT change the run's outcome.
+AIManager as the rule's last execution for the user the run was for: the
+user, status, message and changes. A reporting failure MUST be logged and
+MUST NOT change the run's outcome.
 *Reason: the rule list shows the last execution, so an administrator sees a
-rule that fails without searching the audit trail. The run has happened
-whether or not AIManager hears of it.*
+rule that fails without searching the audit trail. It names the user because
+a user may see only their own (AE-SEC-08). The run has happened whether or
+not AIManager hears of it.*
 
 **AE-RUN-15** Every run, and every run asked for that could not happen, MUST
 write one entry to the audit trail of the user it was for, in SystemManager,
