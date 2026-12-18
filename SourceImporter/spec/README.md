@@ -12,7 +12,7 @@ authoritative.
 | # | Specification | Answers | Status |
 |---|---|---|---|
 | 1 | [Purpose and scope](01-purpose-and-scope.md) | What is SourceImporter for, and what is it not for? | Accepted |
-| 2 | [Importing sources](02-importing.md) | Which sources are imported, when, how, and what is written back? | Draft |
+| 2 | [Importing sources](02-importing.md) | Which sources are imported, when, how, and what is written back? | Accepted |
 | 3 | [Routine generation and validation](03-generation-and-validation.md) | How does an import rule become a routine that may run? | Accepted |
 | 4 | [Interfaces](04-interfaces.md) | What do routines read and return, and how does SourceImporter talk to the other services? | Accepted |
 | 5 | [Security and containment](05-security-and-containment.md) | Whose data reaches whom, and how is generated code kept in bounds? | Accepted |
