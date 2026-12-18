@@ -399,7 +399,7 @@ triggered by:
 | Startup | daemon start |
 | Manager WebSockets (AssetManager, SystemManager, ResourceManager, ActionManager, AIManager) | a message an API operation an active routine calls lists as `x-invalidated-by` (2s debounce); and on every (re)connect |
 | SystemManager WebSocket | `USER_CREATED`, `USER_DELETED`, whatever the routines read — they change whom the rules are evaluated for (2s debounce) |
-| Action-rule watcher | a rule created, edited or deleted; an evaluation request; a feed import; an API catalogue change; every reconnect to AIManager, after the rules are loaded again — the connection has missed the changes made while it was down |
+| Action-rule watcher | a rule created, edited or deleted; an evaluation request; a feed import; an API catalogue change; every reconnect to AIManager, after the catalogue and the rules are loaded again — the connection has missed the changes made while it was down |
 
 **One pass at a time, and none lost** (spec AG-EVAL-02 to -04). Every full
 pass goes through one runner (`internal/generator/passrunner.go`). Change
@@ -440,7 +440,9 @@ What exists is what the managers' API documents (`*/spec/openapi.yaml`) mark
 
 - **Catalogue.** At startup ActionGenerator reads the platform API catalogue
   from AIManager and builds the bridge from it, read-only. It does so again
-  on `API_CATALOGUE_UPDATED`. A routine whose operations the catalogue no
+  on `API_CATALOGUE_UPDATED`, with the rules on every reconnect to AIManager,
+  and — when AIManager could not be reached at startup — every 30 s until it
+  can (spec AG-OPS-08). A routine whose operations the catalogue no
   longer offers is held back, and the log says so.
   Each time it logs a warning for a manager that has not registered its
   document (usually: `aimanager.url` is not set in that manager's

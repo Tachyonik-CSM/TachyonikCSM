@@ -88,13 +88,19 @@ and its connection retried until it succeeds.
 independently. A daemon that gives up because AIManager was a second late
 must be restarted by hand.*
 
-**AG-OPS-08** When the rules cannot be loaded at startup, ActionGenerator MUST
-load them as soon as AIManager can be reached. It MUST also load them again
-after every reconnect to AIManager.
-*Reason: otherwise no rule runs until someone happens to change a rule or
-import a feed, and no advice is given or withdrawn meanwhile. A connection that
-was down has missed the rule changes announced meanwhile. ActionGenerator tries
-again every 30 s and on every reconnect, then evaluates every rule.*
+**AG-OPS-08** When the platform API catalogue or the rules cannot be read at
+startup, ActionGenerator MUST read them as soon as AIManager can be reached. It
+MUST also read the catalogue and load the rules again after every reconnect to
+AIManager.
+*Reason: otherwise no rule runs until someone happens to change a rule, import
+a feed or register a changed API document, and no advice is given or withdrawn
+meanwhile. AIManager announces a catalogue change only when a manager
+registers a document that differs from the one it holds, so nothing else would
+bring a missed catalogue. A connection that was down has missed the rule and
+catalogue changes announced meanwhile. ActionGenerator tries again every 30 s
+and on every reconnect, then evaluates every rule (decided 2026-12-18; the
+catalogue was not named before, and was read only at startup and on a
+catalogue change).*
 
 **AG-OPS-09** On SIGINT or SIGTERM, ActionGenerator MUST stop reacting to
 messages, let a running evaluation finish, close its connections and exit.
